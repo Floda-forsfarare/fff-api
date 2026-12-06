@@ -1,0 +1,33 @@
+{
+  "name": "fff-api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env src/dev.ts",
+    "migrate": "node --env-file-if-exists=.env scripts/migrate.ts",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@neon/config": "^1.14.6",
+    "@neon/env": "^2.1.9",
+    "@types/node": "^24",
+    "@types/pg": "^8.23.1",
+    "typescript": "^5",
+    "wrangler": "^4.168.0"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  },
+  "allowScripts": {
+    "esbuild": true,
+    "workerd": true
+  },
+  "overrides": {
+    "ws": "8.23.0"
+  }
+}

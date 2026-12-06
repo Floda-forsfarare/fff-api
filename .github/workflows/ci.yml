@@ -1,0 +1,68 @@
+# Every pull request and every push to main: typecheck and test, the outbox tests against a real
+# Postgres. A push to main then migrates the production database and deploys the Worker, in that
+# order: a migration must therefore work with the code that is still running (add now, remove later).
+#
+# Secrets: DATABASE_URL_UNPOOLED (Neon, direct connection) in the GitHub environment "production";
+# CLOUDFLARE_API_TOKEN (Workers edit rights on the club's account) and CLOUDFLARE_ACCOUNT_ID as
+# secrets of this repository (or of the club's GitHub organisation, to share them with the site's).
+# The Worker's own secrets are set once with `wrangler secret put` (docs/drift.md in flodaforsfarare-site).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      # A database the tests may empty: this job's own container, never Neon.
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # tsc in strict mode is this repository's lint.
+      - run: npm run typecheck
+      - run: npm test
+
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-latest
+    environment: production
+    # One deploy at a time, and never cancel one halfway through its migrations.
+    concurrency:
+      group: production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Migrate the production database
+        run: node scripts/migrate.ts
+        env:
+          DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_UNPOOLED }}
+      - name: Deploy the Worker
+        run: npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

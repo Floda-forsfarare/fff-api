@@ -1,0 +1,13 @@
+node_modules/
+
+# Secrets and member data: never commit
+.env
+.env.*
+*.csv
+.neon
+.wrangler/
+!.env.example
+
+# Kept out of the public repository while one person develops (2026-12-06), backed up elsewhere
+/DECISIONS.md
+/TODO.md

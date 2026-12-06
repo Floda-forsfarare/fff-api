@@ -1,0 +1,64 @@
+// The Worker that serves the API (src/worker.ts). Deployed by CI on a push to main, after the
+// migrations; see .github/workflows/ci.yml and docs/drift.md in flodaforsfarare-site.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "fff-api",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-01",
+  // node-postgres, Buffer and node:crypto need Node's APIs.
+  "compatibility_flags": ["nodejs_compat"],
+
+  // Every hour, on the hour (UTC): send what is still due in the mail outbox, the retries; a signup
+  // sends its own mail right after the answer (src/mail.ts). Not every minute: a query every minute
+  // keeps Neon's free compute awake around the clock, past the plan's 100 CU-hours a month.
+  "triggers": { "crons": ["0 * * * *"] },
+
+  // Until flodaforsfarare.se is a zone on this Cloudflare account, the API answers on
+  // fff-api.<account>.workers.dev. Once it is, add the custom domain:
+  //   "routes": [{ "pattern": "api.flodaforsfarare.se", "custom_domain": true }],
+  "workers_dev": true,
+  // No preview URLs: a preview would run with production's secrets (DECISIONS.md, 2026-11-24).
+  "preview_urls": false,
+  // No usage metrics to Cloudflare from wrangler, in CI or on a laptop.
+  "send_metrics": false,
+
+  // The signup form's rate limit (src/worker.ts): at most 10 attempts a minute per client address and
+  // per email address, counted by Cloudflare for every isolate in a location. The period can only be
+  // 10 or 60 seconds. The namespace id is the counters' name on the account, so one no other Worker
+  // would pick: two bindings with the same id share their counts.
+  "ratelimits": [{ "name": "SIGNUP_LIMITER", "namespace_id": "48213", "simple": { "limit": 10, "period": 60 } }],
+
+  // Logs from console.log, kept by Cloudflare (Workers Logs), besides Grafana when OTLP is set.
+  "observability": { "enabled": true },
+
+  // Plain values. Secrets are set with `wrangler secret put NAME` and never written here:
+  // DATABASE_URL, RESEND_API_KEY, GOOGLE_SHEET_ID, GOOGLE_CLIENT_EMAIL, GOOGLE_PRIVATE_KEY, OTLP_TOKEN,
+  // PARAKEY_TOKEN and PARAKEY_ALLOWED_EMAILS for the clubhouse keys in both flows (the second is a
+  // secret because it holds addresses: "everyone", or a list; unset, nobody gets a key), and for
+  // PAYMENT "card" also STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and SEALING_KEY.
+  // Test period: the form on the site's workers.dev address, signups in the spreadsheet's tab
+  // "Test". At go-live, back to https://www.flodaforsfarare.se and "Anmälningar 2027"
+  // (docs/drift.md in flodaforsfarare-site, "End the test period").
+  "vars": {
+    "SITE_ORIGIN": "https://flodaforsfarare-site.flodaforsfarare.workers.dev",
+    "MAIL_FROM": "Floda Forsfarare <noreply@flodaforsfarare.se>",
+    "MAIL_REPLY_TO": "info@flodaforsfarare.se",
+    "GOOGLE_SHEET_TAB": "Test",
+    "OTLP_ENDPOINT": "https://otlp-gateway-prod-eu-north-0.grafana.net/otlp",
+    "OTLP_INSTANCE_ID": "1864961",
+    // The club's flag for how members pay, which picks the checkout (src/checkout.ts): "manual" (Swish
+    // or bankgiro, checked by hand) or "card" (Stripe Checkout). "card": the board takes card payment
+    // after all (DECISIONS.md, 2026-12-05). During the test period STRIPE_SECRET_KEY is the sk_test_
+    // key, so nobody pays for real; the live key goes in with the move of the domain. The Worker takes
+    // a live key too, so check that a checkout URL holds cs_test_ while the test period lasts.
+    "PAYMENT": "card",
+    // The club's place in Parakey, and the key the API may give out: "Access key", the test key.
+    "PARAKEY_DOMAIN_ID": "OZCrU51PHB",
+    "PARAKEY_ACCESS_ID": "ULLG1jKk1u"
+  }
+
+  // Optional, recommended by Neon for Workers: Hyperdrive pools connections to Neon at Cloudflare.
+  // Create it with `wrangler hyperdrive create fff-neon --connection-string=<DATABASE_URL_UNPOOLED>`,
+  // then bind it here; src/worker.ts uses it instead of DATABASE_URL:
+  //   "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "<id from the create command>" }]
+}
