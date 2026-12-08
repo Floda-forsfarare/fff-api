@@ -8,7 +8,7 @@
  *   POST /api/signup              the signup, answered with the checkout URL
  *   POST /api/stripe/webhook      payment completion, from the payment provider only
  *
- * The first three are the contract in flodaforsfarare-site's lib/member-api.ts.
+ * The first three are the contract in fff-site's lib/member-api.ts.
  */
 import type { Deps, Reply } from "./deps.ts";
 import { paid } from "./paid.ts";

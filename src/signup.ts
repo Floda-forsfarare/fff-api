@@ -113,7 +113,7 @@ export type ValidPerson = FeePerson & {
 
 export type ValidSignup = { readonly plan: PlanConfig; readonly people: readonly ValidPerson[] };
 
-/** The rules the form mirrors (flodaforsfarare-site, lib/signup-form.ts). This is the check that counts. */
+/** The rules the form mirrors (fff-site, lib/signup-form.ts). This is the check that counts. */
 export function validateSignup(club: ClubConfig, body: unknown): { readonly ok: true; readonly signup: ValidSignup } | { readonly ok: false; readonly errors: string[] } {
   if (!isRecord(body)) return { ok: false, errors: ["Ogiltig förfrågan."] };
   const plan = club.plans.find((p) => p.code === body["planCode"]);

@@ -1,5 +1,5 @@
 // The Worker that serves the API (src/worker.ts). Deployed by CI on a push to main, after the
-// migrations; see .github/workflows/ci.yml and docs/drift.md in flodaforsfarare-site.
+// migrations; see .github/workflows/ci.yml and docs/drift.md in fff-site.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "fff-api",
@@ -37,8 +37,10 @@
   // secret because it holds addresses: "everyone", or a list; unset, nobody gets a key), and for
   // PAYMENT "card" also STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and SEALING_KEY.
   // Test period: the form on the site's workers.dev address, signups in the spreadsheet's tab
-  // "Test". At go-live, back to https://www.flodaforsfarare.se and "Anmälningar 2027"
-  // (docs/drift.md in flodaforsfarare-site, "End the test period").
+  // "Test". At go-live, in two changes (docs/drift.md in fff-site, "End the test period"):
+  // SITE_ORIGIN goes to https://www.flodaforsfarare.se first, with the API's custom domain, while
+  // the tab stays "Test"; the tab goes back to "Anmälningar 2027" only when the form opens, so a
+  // test payment in between can only reach "Test".
   "vars": {
     "SITE_ORIGIN": "https://flodaforsfarare-site.flodaforsfarare.workers.dev",
     "MAIL_FROM": "Floda Forsfarare <noreply@flodaforsfarare.se>",
