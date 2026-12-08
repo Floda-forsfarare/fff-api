@@ -1,0 +1,27 @@
+# Dependabot: a weekly pull request for the npm packages and one for the GitHub Actions this
+# repository uses, a week's minor and patch updates grouped into each; a major update comes on its
+# own. A version is proposed only once it has been out for seven days, so a package that was
+# hijacked and republished is usually pulled before it reaches us. Security updates (switched on in
+# the repository's settings) are not held back by that and come at once.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      npm-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+        update-types: [minor, patch]
