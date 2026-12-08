@@ -2,10 +2,10 @@
 # Postgres. A push to main then migrates the production database and deploys the Worker, in that
 # order: a migration must therefore work with the code that is still running (add now, remove later).
 #
-# Secrets: DATABASE_URL_UNPOOLED (Neon, direct connection) in the GitHub environment "production";
-# CLOUDFLARE_API_TOKEN (Workers edit rights on the club's account) and CLOUDFLARE_ACCOUNT_ID as
-# secrets of this repository (or of the club's GitHub organisation, to share them with the site's).
-# The Worker's own secrets are set once with `wrangler secret put` (docs/drift.md in flodaforsfarare-site).
+# Secrets, all in the GitHub environment "production", which only main may deploy to:
+# DATABASE_URL_UNPOOLED (Neon, direct connection), CLOUDFLARE_API_TOKEN (Workers edit rights on the
+# club's account) and CLOUDFLARE_ACCOUNT_ID. The Worker's own secrets are set once with
+# `wrangler secret put` (docs/drift.md in fff-site).
 name: CI
 
 on:
