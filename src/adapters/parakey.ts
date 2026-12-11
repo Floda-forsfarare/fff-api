@@ -82,13 +82,11 @@ export function parakeyDoor(config: ParakeyConfig): DoorAccess {
               access: { id: config.accessId },
               user: { email },
               aliasTag,
-              // The season's last second in Sweden: 23:59:59 on 31 December, winter time (UTC+1),
-              // so the key ends within the club's access for the season, which ends at New Year in
-              // Swedish time. Parakey refused (400) a key that ended an hour later, on an access not
-              // yet started; which of the two it objected to is not confirmed. Built from the season
-              // number, never from a stored date: a date read back at local midnight and
-              // serialised here would expire the key a day early east of UTC.
-              expirationDate: `${season}-12-31T22:59:59.000Z`,
+              // No dates on the key: it is valid while the access is. The club's access for a season,
+              // "Medlemmar {season}", carries the season's dates in Parakey, and Parakey refuses a key
+              // with its own start or expiration date on such an access (400, "Forbidden to set a
+              // custom start/expiration date to a key with already set date restrictions",
+              // 2026-12-11). An access without dates would give keys that never end.
             },
             options: { sendPush: true },
           });
@@ -102,8 +100,9 @@ export function parakeyDoor(config: ParakeyConfig): DoorAccess {
           // Parakey's reason, when it gives one, so the log says why: only the top-level fields that
           // explain an error, never the whole body, so an account Parakey quotes in another field
           // stays out. A name or phone number inside one of these fields would pass, since scrub
-          // masks only addresses and personnummer: no real refusal body has been seen yet, so look
-          // at the first ones. The caller scrubs the reason before it is logged or stored.
+          // masks only addresses and personnummer: the one refusal seen so far (2026-12-11) gave
+          // only a message about the key's dates. The caller scrubs the reason before it is
+          // logged or stored.
           const reason = isRecord(json) ? REASON_FIELDS.filter((k) => typeof json[k] === "string").map((k) => `${k}=${String(json[k])}`).join(", ") : "";
           error = reason ? `Parakey create ${status}: ${reason}` : `Parakey create ${status}`;
         } catch (e) {

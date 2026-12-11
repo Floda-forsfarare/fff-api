@@ -538,9 +538,9 @@ test("Parakey: a key is looked up before it is created, and never created twice"
   const fresh = parakey((method) => (method === "GET" ? { status: 200, json: [] } : { status: 201, json: { id: "k1" } }));
   assert.deepEqual(await fresh.door.grant(KEY), { ok: true, keyId: "k1" });
   assert.deepEqual(fresh.calls, ["GET /access-keys", "POST /access-keys/create"]);
-  // An access for season 2026 ends at New Year in Swedish time, 2026-12-31T23:00:00Z: the key ends before it.
+  // No dates on the key: the season's access carries them, and Parakey refuses a key with its own.
   assert.deepEqual(fresh.bodies[0], {
-    input: { access: { id: "a1" }, user: { email: "nils@example.se" }, aliasTag: "floda-forsfarare-2026-p1", expirationDate: "2026-12-31T22:59:59.000Z" },
+    input: { access: { id: "a1" }, user: { email: "nils@example.se" }, aliasTag: "floda-forsfarare-2026-p1" },
     options: { sendPush: true },
   });
 
@@ -553,8 +553,12 @@ test("Parakey: failures are reported, not thrown, and the allowlist stops test s
   const down = parakey((method) => (method === "GET" ? { status: 200, json: [] } : { status: 500 }));
   assert.deepEqual(await down.door.grant(KEY), { ok: false, skipped: false, error: "Parakey create 500" });
   assert.equal(down.calls.length, 4, "one retry, each with its own look-up");
-  const refused = parakey((method) => (method === "GET" ? { status: 200, json: [] } : { status: 400, json: { message: "expirationDate is after the access ends" } }));
-  assert.deepEqual(await refused.door.grant(KEY), { ok: false, skipped: false, error: "Parakey create 400: message=expirationDate is after the access ends" }, "Parakey's reason comes along");
+  const refused = parakey((method) => (method === "GET" ? { status: 200, json: [] } : { status: 400, json: { message: "Forbidden to set a custom start/expiration date to a key with already set date restrictions" } }));
+  assert.deepEqual(
+    await refused.door.grant(KEY),
+    { ok: false, skipped: false, error: "Parakey create 400: message=Forbidden to set a custom start/expiration date to a key with already set date restrictions" },
+    "Parakey's reason comes along",
+  );
 
   const guarded = parakey(() => ({ status: 200, json: [] }), ["board@example.se"]);
   assert.deepEqual(await guarded.door.grant(KEY), { ok: false, skipped: true, error: "skipped: not on the test-phase allowlist" });
