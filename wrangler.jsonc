@@ -56,9 +56,11 @@
     // real; the live key goes in with the move of the domain. The Worker takes a live key too, so
     // check that a checkout URL holds cs_test_ while the test period lasts.
     "PAYMENT": "manual",
-    // The club's place in Parakey, and the key the API may give out: "Medlemmar", the members' key,
-    // which opens the clubhouse for real; during the test period only the testers in
-    // PARAKEY_ALLOWED_EMAILS get it (2026-12-11, until then "Access key", the test key, ULLG1jKk1u).
+    // The club's place in Parakey, and the key the API gives out: the season's access, "Medlemmar
+    // {season}" (one per season, so Parakey shows who got the key each year), which opens the
+    // clubhouse for real. Changed to the next season's on 1 December, when it goes on sale (fff-site's
+    // docs/drift.md, "Day to day"). During the test period only the testers in PARAKEY_ALLOWED_EMAILS
+    // get it (2026-12-11; until then "Access key", the test key, ULLG1jKk1u).
     "PARAKEY_DOMAIN_ID": "OZCrU51PHB",
     "PARAKEY_ACCESS_ID": "kTp8HTqrh3"
   }
