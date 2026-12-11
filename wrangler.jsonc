@@ -49,14 +49,18 @@
     "OTLP_ENDPOINT": "https://otlp-gateway-prod-eu-north-0.grafana.net/otlp",
     "OTLP_INSTANCE_ID": "1864961",
     // The club's flag for how members pay, which picks the checkout (src/checkout.ts): "manual" (Swish
-    // or bankgiro, checked by hand) or "card" (Stripe Checkout). "card": the board takes card payment
-    // after all (DECISIONS.md, 2026-12-05). During the test period STRIPE_SECRET_KEY is the sk_test_
-    // key, so nobody pays for real; the live key goes in with the move of the domain. The Worker takes
-    // a live key too, so check that a checkout URL holds cs_test_ while the test period lasts.
-    "PAYMENT": "card",
-    // The club's place in Parakey, and the key the API may give out: "Access key", the test key.
+    // or bankgiro, checked by hand) or "card" (Stripe Checkout). The board takes card payment
+    // (DECISIONS.md, 2026-12-05), but from 2026-12-11 the test period runs "manual", to try payment
+    // by hand with the members' key, until Erik says otherwise; the site's SIGNUP must match.
+    // With "card" during the test period STRIPE_SECRET_KEY is the sk_test_ key, so nobody pays for
+    // real; the live key goes in with the move of the domain. The Worker takes a live key too, so
+    // check that a checkout URL holds cs_test_ while the test period lasts.
+    "PAYMENT": "manual",
+    // The club's place in Parakey, and the key the API may give out: "Medlemmar", the members' key,
+    // which opens the clubhouse for real; during the test period only the testers in
+    // PARAKEY_ALLOWED_EMAILS get it (2026-12-11, until then "Access key", the test key, ULLG1jKk1u).
     "PARAKEY_DOMAIN_ID": "OZCrU51PHB",
-    "PARAKEY_ACCESS_ID": "ULLG1jKk1u"
+    "PARAKEY_ACCESS_ID": "kTp8HTqrh3"
   }
 
   // Optional, recommended by Neon for Workers: Hyperdrive pools connections to Neon at Cloudflare.
