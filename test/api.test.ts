@@ -510,22 +510,39 @@ test("the Stripe adapter asks for the checkout it was given and reads only paid 
 
 function parakey(script: (method: string, path: string) => { status: number; json?: unknown }, allowedEmails: readonly string[] | "everyone" = "everyone") {
   const calls: string[] = [];
+  const bodies: unknown[] = [];
   const fake = (async (url: string | URL | Request, init?: RequestInit) => {
     const path = String(url).replace("https://parakey.example", "");
     calls.push(`${init?.method} ${path.split("?")[0]}`);
+    if (init?.body) bodies.push(JSON.parse(String(init.body)));
     assert.equal((init?.headers as Record<string, string>)["Access-Token"], "secret-token");
     const { status, json } = script(init?.method ?? "", path);
     return new Response(json === undefined ? null : JSON.stringify(json), { status });
   }) as typeof fetch;
-  return { calls, door: parakeyDoor({ baseUrl: "https://parakey.example", token: "secret-token", domainId: "d1", accessId: "a1", clubSlug: "floda-forsfarare", allowedEmails, fetch: fake }) };
+  return { calls, bodies, door: parakeyDoor({ baseUrl: "https://parakey.example", token: "secret-token", domainId: "d1", accessId: "a1", clubSlug: "floda-forsfarare", allowedEmails, fetch: fake }) };
 }
 
 const KEY = { email: "nils@example.se", personId: "p1", season: 2026 };
+
+test("Parakey: a refusal brings its reason only, and scrub masks an address quoted in it", async () => {
+  const echo = parakey((method) =>
+    method === "GET" ? { status: 200, json: [] } : { status: 409, json: { message: "user nils.svensson@example.se exists", user: { name: "Nils Svensson", phone: "070-174 06 06" } } },
+  );
+  const result = await echo.door.grant(KEY);
+  assert.ok(!result.ok);
+  assert.ok(!result.error.includes("Nils Svensson") && !result.error.includes("070-174"), "the account Parakey quotes stays out");
+  assert.ok(!scrub(result.error).includes("nils.svens"), "the address in the reason is masked");
+});
 
 test("Parakey: a key is looked up before it is created, and never created twice", async () => {
   const fresh = parakey((method) => (method === "GET" ? { status: 200, json: [] } : { status: 201, json: { id: "k1" } }));
   assert.deepEqual(await fresh.door.grant(KEY), { ok: true, keyId: "k1" });
   assert.deepEqual(fresh.calls, ["GET /access-keys", "POST /access-keys/create"]);
+  // An access for season 2026 ends at New Year in Swedish time, 2026-12-31T23:00:00Z: the key ends before it.
+  assert.deepEqual(fresh.bodies[0], {
+    input: { access: { id: "a1" }, user: { email: "nils@example.se" }, aliasTag: "floda-forsfarare-2026-p1", expirationDate: "2026-12-31T22:59:59.000Z" },
+    options: { sendPush: true },
+  });
 
   const existing = parakey(() => ({ status: 200, json: { items: [{ id: "other", aliasTag: "floda-forsfarare-2025-p1" }, { id: "k7", aliasTag: "floda-forsfarare-2026-p1" }] } }));
   assert.deepEqual(await existing.door.grant(KEY), { ok: true, keyId: "k7" });
@@ -536,6 +553,8 @@ test("Parakey: failures are reported, not thrown, and the allowlist stops test s
   const down = parakey((method) => (method === "GET" ? { status: 200, json: [] } : { status: 500 }));
   assert.deepEqual(await down.door.grant(KEY), { ok: false, skipped: false, error: "Parakey create 500" });
   assert.equal(down.calls.length, 4, "one retry, each with its own look-up");
+  const refused = parakey((method) => (method === "GET" ? { status: 200, json: [] } : { status: 400, json: { message: "expirationDate is after the access ends" } }));
+  assert.deepEqual(await refused.door.grant(KEY), { ok: false, skipped: false, error: "Parakey create 400: message=expirationDate is after the access ends" }, "Parakey's reason comes along");
 
   const guarded = parakey(() => ({ status: 200, json: [] }), ["board@example.se"]);
   assert.deepEqual(await guarded.door.grant(KEY), { ok: false, skipped: true, error: "skipped: not on the test-phase allowlist" });
@@ -576,6 +595,7 @@ test("scrub masks a personnummer or email that crosses the 500 character cut", (
   assert.ok(!scrub("x".repeat(489) + "19900101-1234").includes("19900101"));
   assert.ok(!scrub("x".repeat(484) + " anna.svensson@gmail.com").includes("anna"));
 });
+
 
 test("scrub stays cheap on a long run with no excluded characters", () => {
   const start = performance.now();

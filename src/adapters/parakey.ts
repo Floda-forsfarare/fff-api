@@ -35,6 +35,8 @@ export type ParakeyConfig = {
 type Json = Record<string, unknown>;
 const isRecord = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+/** The fields of a refusal that say why; whatever else Parakey sends stays out of the logs. */
+const REASON_FIELDS = ["message", "error", "code", "reason", "detail"] as const;
 
 export function parakeyDoor(config: ParakeyConfig): DoorAccess {
   const send = config.fetch ?? fetch;
@@ -80,9 +82,13 @@ export function parakeyDoor(config: ParakeyConfig): DoorAccess {
               access: { id: config.accessId },
               user: { email },
               aliasTag,
-              // Built from the season number, never from a stored date: a date read back at local
-              // midnight and serialised here would expire the key a day early east of UTC.
-              expirationDate: `${season}-12-31T23:59:59.000Z`,
+              // The season's last second in Sweden: 23:59:59 on 31 December, winter time (UTC+1),
+              // so the key ends within the club's access for the season, which ends at New Year in
+              // Swedish time. Parakey refused (400) a key that ended an hour later, on an access not
+              // yet started; which of the two it objected to is not confirmed. Built from the season
+              // number, never from a stored date: a date read back at local midnight and
+              // serialised here would expire the key a day early east of UTC.
+              expirationDate: `${season}-12-31T22:59:59.000Z`,
             },
             options: { sendPush: true },
           });
@@ -93,7 +99,13 @@ export function parakeyDoor(config: ParakeyConfig): DoorAccess {
             const keyId = id ?? (await existingKey(email, aliasTag));
             return keyId ? { ok: true, keyId } : { ok: false, skipped: false, error: "created, but the key id could not be read" };
           }
-          error = `Parakey create ${status}`;
+          // Parakey's reason, when it gives one, so the log says why: only the top-level fields that
+          // explain an error, never the whole body, so an account Parakey quotes in another field
+          // stays out. A name or phone number inside one of these fields would pass, since scrub
+          // masks only addresses and personnummer: no real refusal body has been seen yet, so look
+          // at the first ones. The caller scrubs the reason before it is logged or stored.
+          const reason = isRecord(json) ? REASON_FIELDS.filter((k) => typeof json[k] === "string").map((k) => `${k}=${String(json[k])}`).join(", ") : "";
+          error = reason ? `Parakey create ${status}: ${reason}` : `Parakey create ${status}`;
         } catch (e) {
           error = message(e);
         }
