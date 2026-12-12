@@ -80,20 +80,26 @@ function required<K extends keyof Env>(env: Env, names: readonly K[]): { [P in K
  * One database connection per invocation, opened by the first query and closed after the answer:
  * a Worker may not keep a socket from one request to the next.
  */
-function connection(url: string, log: Logger): Queryable & { end(): Promise<void> } {
+export function connection(url: string, log: Logger, newClient = (config: pg.ClientConfig): pg.Client => new pg.Client(config)): Queryable & { end(): Promise<void> } {
   let client: Promise<pg.Client> | null = null;
+  // Set before the connection is closed on purpose: the socket then reports "This socket has been
+  // closed." (at the end of every cron run, seen 2026-12-12), which is not a lost connection.
+  let closing = false;
   const open = (): Promise<pg.Client> =>
     (client ??= (async () => {
       // Bounded, so a database that does not answer fails the query instead of holding the invocation.
-      const c = new pg.Client({ connectionString: verifyFull(url), connectionTimeoutMillis: 5_000, query_timeout: 10_000 });
+      const c = newClient({ connectionString: verifyFull(url), connectionTimeoutMillis: 5_000, query_timeout: 10_000 });
       // A connection dropped between queries is reported, not thrown at the runtime.
-      c.on("error", (error) => log("error", "db.connection_lost", { error: error.message }));
+      c.on("error", (error) => {
+        if (!closing) log("error", "db.connection_lost", { error: error.message });
+      });
       await c.connect();
       return c;
     })());
   return {
     query: async <R extends QueryResultRow>(text: string, values?: unknown[]) => (await open()).query<R>(text, values),
     end: async () => {
+      closing = true;
       if (client) await (await client).end();
     },
   };
