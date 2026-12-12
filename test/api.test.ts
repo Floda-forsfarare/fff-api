@@ -7,7 +7,8 @@ import { memoryDoor, memoryFederation, memoryIntake, memoryLimiter, memoryLogger
 import { rowsOf, SHEET_COLUMNS, sheetsIntake } from "../src/adapters/sheets.ts";
 import { parakeyDoor } from "../src/adapters/parakey.ts";
 import { STRIPE_API_VERSION, stripePayments, verifySignature } from "../src/adapters/stripe.ts";
-import { payment } from "../src/worker.ts";
+import type pg from "pg";
+import { connection, payment } from "../src/worker.ts";
 import type { Deps } from "../src/deps.ts";
 import { handle } from "../src/http.ts";
 import { consoleLogger, scrub } from "../src/log.ts";
@@ -1261,3 +1262,33 @@ test("an address has one key name in both flows and every household, so a second
   assert.equal(new Set(asked.map((k) => k.personId)).size, 1, "by hand, by card, and by card again: one name");
 });
 
+
+
+test("a connection lost mid-run is logged, and the socket closing at the end is not", async () => {
+  const lines: { level: string; event: string }[] = [];
+  const log = (level: string, event: string) => void lines.push({ level, event });
+  // A stand-in for pg's client: its socket reports an error when it is closed, as Cloudflare's does.
+  const fakeClient = () => {
+    const handlers: ((error: Error) => void)[] = [];
+    const fail = (text: string) => handlers.forEach((h) => h(new Error(text)));
+    const client = {
+      on: (_event: "error", handler: (error: Error) => void) => void handlers.push(handler),
+      connect: async () => undefined,
+      query: async () => ({ rows: [] }),
+      end: async () => fail("This socket has been closed."),
+      fail,
+    };
+    return client;
+  };
+  const made: ReturnType<typeof fakeClient>[] = [];
+  const db = connection("postgres://u:p@db.example/fff", log, () => {
+    const c = fakeClient();
+    made.push(c);
+    return c as unknown as pg.Client;
+  });
+  await db.query("select 1");
+  made[0]?.fail("Connection terminated unexpectedly");
+  assert.deepEqual(lines, [{ level: "error", event: "db.connection_lost" }], "a loss mid-run alerts");
+  await db.end();
+  assert.equal(lines.length, 1, "closing on purpose is not a lost connection");
+});
