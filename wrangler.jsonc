@@ -36,13 +36,14 @@
   // PARAKEY_TOKEN and PARAKEY_ALLOWED_EMAILS for the clubhouse keys in both flows (the second is a
   // secret because it holds addresses: "everyone", or a list; unset, nobody gets a key), and for
   // PAYMENT "card" also STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and SEALING_KEY.
-  // Test period: the form on the site's workers.dev address, signups in the spreadsheet's tab
-  // "Test". At go-live, in two changes (docs/drift.md in fff-site, "End the test period"):
+  // Test period: the form on the dev site (since 2026-12-13 its own Worker on workers.dev, while
+  // www has the real site with its form closed), signups in the spreadsheet's tab "Test". At
+  // go-live, in two changes (docs/drift.md in fff-site, "End the test period"):
   // SITE_ORIGIN goes to https://www.flodaforsfarare.se first, with the API's custom domain, while
   // the tab stays "Test"; the tab goes back to "Anmälningar 2027" only when the form opens, so a
   // test payment in between can only reach "Test".
   "vars": {
-    "SITE_ORIGIN": "https://flodaforsfarare-site.flodaforsfarare.workers.dev",
+    "SITE_ORIGIN": "https://flodaforsfarare-site-dev.flodaforsfarare.workers.dev",
     "MAIL_FROM": "Floda Forsfarare <noreply@flodaforsfarare.se>",
     "MAIL_REPLY_TO": "info@flodaforsfarare.se",
     "GOOGLE_SHEET_TAB": "Test",
@@ -50,17 +51,20 @@
     "OTLP_INSTANCE_ID": "1864961",
     // The club's flag for how members pay, which picks the checkout (src/checkout.ts): "manual" (Swish
     // or bankgiro, checked by hand) or "card" (Stripe Checkout). The board takes card payment
-    // (DECISIONS.md, 2026-12-05), but from 2026-12-11 the test period runs "manual", to try payment
-    // by hand with the members' key, until Erik says otherwise; the site's SIGNUP must match.
+    // (DECISIONS.md, 2026-12-05). The test period ran "manual" from 2026-12-11, and "card" again
+    // from 2026-12-13 on the dev site; the dev site's SIGNUP (fff-site's ci.yml) must match.
     // With "card" during the test period STRIPE_SECRET_KEY is the sk_test_ key, so nobody pays for
-    // real; the live key goes in with the move of the domain. The Worker takes a live key too, so
-    // check that a checkout URL holds cs_test_ while the test period lasts.
-    "PAYMENT": "manual",
+    // real; the live key goes in at "End the test period" (fff-site's docs/drift.md), while the
+    // form is closed, not with the move of the domain. The Worker takes a live key too, so check
+    // that a checkout URL holds cs_test_ while the test period lasts.
+    "PAYMENT": "card",
     // The club's place in Parakey, and the key the API gives out: the season's access, "Medlemmar
     // {season}" (one per season, so Parakey shows who got the key each year), which opens the
     // clubhouse for real. Changed to the next season's on 1 December, when it goes on sale (fff-site's
-    // docs/drift.md, "Day to day"). During the test period only the testers in PARAKEY_ALLOWED_EMAILS
-    // get it (2026-12-11; until then "Access key", the test key, ULLG1jKk1u).
+    // docs/drift.md, "Day to day"). During the test period only the addresses
+    // PARAKEY_ALLOWED_EMAILS allows get it (2026-12-11; until then "Access key", the test key,
+    // ULLG1jKk1u); from 2026-12-13 that is "everyone" on the dev site, Erik's choice, so a test
+    // card payment gets the real key.
     "PARAKEY_DOMAIN_ID": "OZCrU51PHB",
     "PARAKEY_ACCESS_ID": "kTp8HTqrh3"
   }
