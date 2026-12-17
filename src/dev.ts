@@ -72,6 +72,7 @@ const deps: Deps = {
   newId: randomUUID,
   log,
   alert: async (subject, detail) => log("error", "alert", { subject, detail }),
+  ...(process.env["GYM_CODE"]?.trim() ? { gymCode: process.env["GYM_CODE"].trim() } : {}),
 };
 
 createServer(async (req, res) => {

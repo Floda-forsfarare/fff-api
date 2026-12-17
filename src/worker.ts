@@ -58,6 +58,8 @@ type Env = {
   readonly STRIPE_WEBHOOK_SECRET?: string;
   /** 32 bytes, base64: seals the personnummer in the registry. Losing it makes them unreadable. */
   readonly SEALING_KEY?: string;
+  /** The code of the gym's lock, for the mails of a signup with gym (Deps.gymCode). */
+  readonly GYM_CODE?: string;
   readonly PARAKEY_TOKEN?: string;
   readonly PARAKEY_DOMAIN_ID?: string;
   readonly PARAKEY_ACCESS_ID?: string;
@@ -203,6 +205,7 @@ function invocation(env: Env): { readonly deps: Deps; readonly done: () => Promi
     log: parts.log,
     alert: async (subject, detail) => parts.log("error", "alert", { subject, detail }),
     background: (work) => void pending.push(work),
+    ...(env.GYM_CODE?.trim() ? { gymCode: env.GYM_CODE.trim() } : {}),
   };
   // Work that outlived the answer settles first (the queueing may be part of it), then what was
   // queued is sent, and only then does the connection close.
