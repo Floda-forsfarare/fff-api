@@ -13,7 +13,7 @@
  */
 import type { Deps } from "./deps.ts";
 import { scrub } from "./log.ts";
-import { LOGO, renderHtml } from "./mail-html.ts";
+import { escapeHtml, LOGO, renderHtml } from "./mail-html.ts";
 import type { Guide } from "./mail-html.ts";
 import { MailRefused } from "./ports.ts";
 import type { InlineImage, MailOutbox } from "./ports.ts";
@@ -136,6 +136,7 @@ export type Rendered = { readonly subject: string; readonly text: string; readon
  */
 export function render(template: string, payload: unknown, gymCode?: string, gymBookingUrl?: string): Rendered {
   if (!isRecord(payload)) throw new MailRefused("payload is not an object");
+  if (template === "fault-report") return faultReportMail(payload);
   const club = field(payload, "club", isText);
   const season = field(payload, "season", isWhole);
   const lines = field(payload, "lines", isLines);
@@ -174,6 +175,45 @@ export function render(template: string, payload: unknown, gymCode?: string, gym
     };
   }
   throw new MailRefused(`unknown template ${template}`);
+}
+
+const isTextOrNull = (value: unknown): value is string | null => value === null || typeof value === "string";
+const isUrls = (value: unknown): value is string[] => Array.isArray(value) && value.every((url) => typeof url === "string" && /^https?:\/\/\S+$/.test(url));
+
+/**
+ * A new fault report from the clubhouse, to the board (src/reports.ts). Plain, with no logo: it is
+ * the club's own mail.
+ * The reporter's name and email are in it when given, and the photos as links.
+ */
+function faultReportMail(payload: Json): Rendered {
+  const reference = field(payload, "reference", isText);
+  const what = field(payload, "what", isText);
+  const description = field(payload, "description", isText);
+  const photoUrls = field(payload, "photoUrls", isUrls);
+  const name = field(payload, "name", isTextOrNull);
+  const email = field(payload, "email", isTextOrNull);
+  const reporter = name || email ? `Anmäld av: ${[name, email].filter(Boolean).join(", ")}` : "Anmälaren lämnade inget namn eller e-post.";
+  const sheet = 'Sätt status i kalkylarket Felanmälan, fliken Felanmälningar. Status "Åtgärdad" eller "Dold" tar bort anmälan från sidan med felanmälningar.';
+  const subject = `Felanmälan: ${what}`;
+  const p = (body: string): string => `<p style="margin:0 0 12px;">${body}</p>`;
+  const link = (url: string): string => `<a href="${escapeHtml(url)}">${escapeHtml(url)}</a>`;
+  return {
+    subject,
+    text:
+      `En ny felanmälan i klubbhuset, ${reference}.\n\nVad: ${what}\n` +
+      `Beskrivning: ${description || "ingen"}\n\n${photoUrls.length > 0 ? `Bilder:\n${photoUrls.join("\n")}` : "Inga bilder."}\n\n${reporter}\n\n${sheet}`,
+    html:
+      `<!doctype html><html lang="sv"><head><meta charset="utf-8"><title>${escapeHtml(subject)}</title></head>` +
+      `<body style="margin:0;padding:24px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#1f2a33;">` +
+      p(`En ny felanmälan i klubbhuset, <strong>${escapeHtml(reference)}</strong>.`) +
+      p(`Vad: ${escapeHtml(what)}`) +
+      p(`Beskrivning: ${description ? escapeHtml(description).replaceAll("\n", "<br>") : "ingen"}`) +
+      p(photoUrls.length > 0 ? `Bilder:<br>${photoUrls.map(link).join("<br>")}` : "Inga bilder.") +
+      p(escapeHtml(reporter)) +
+      p(escapeHtml(sheet)) +
+      `</body></html>`,
+    inline: [],
+  };
 }
 
 // ---------- The drain ----------

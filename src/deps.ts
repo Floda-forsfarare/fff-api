@@ -1,4 +1,4 @@
-import type { DoorAccess, FederationRegistry, Logger, MailOutbox, Mailer, MemberRegistry, Payments, RateLimiter, Sealer, SignupIntake } from "./ports.ts";
+import type { Captcha, DoorAccess, FederationRegistry, FaultReports, ReportSheet, Logger, MailOutbox, Mailer, MemberRegistry, Payments, PhotoStore, RateLimiter, Sealer, SignupIntake } from "./ports.ts";
 import type { ClubConfig } from "./pricing.ts";
 
 /** Everything the core is handed. Production wires real adapters; tests wire adapters/memory.ts. */
@@ -45,6 +45,20 @@ export type Deps = {
    * are to have it (Erik, 2026-12-19). Absent: the mails do not mention the calendar.
    */
   readonly gymBookingUrl?: string;
+  /** The clubhouse's fault reports (src/reports.ts). Absent: their routes answer 404 and the cron skips them. */
+  readonly faultReports?: FaultReportDeps;
+};
+
+export type FaultReportDeps = {
+  /** The database's copy of each report. */
+  readonly store: FaultReports;
+  readonly sheet: ReportSheet;
+  readonly photos: PhotoStore;
+  readonly captcha: Captcha;
+  /** The sites whose pages may read the list and send a report: www, and the dev site while it lives. */
+  readonly origins: readonly string[];
+  /** Where the mail about a new report goes: the board (info@). */
+  readonly notify: string;
 };
 
 /** What a use case answers: an HTTP status and a JSON body, with no HTTP machinery involved. */
