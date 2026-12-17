@@ -91,9 +91,10 @@ const swedishDate = (isoDate: string): string => new Intl.DateTimeFormat("sv-SE"
  * How to get into the clubhouse with Parakey, for a confirmed signup: in the confirmation of a signup
  * paid by hand and in a card receipt, whenever the payload carries `gym`. Parakey sends its own
  * invitation only to an address it has no account for (proven against the club's door, 2026-07-12);
- * an existing account just finds the key in the app.
+ * an existing account just finds the key in the app. With gym, the code of the gym's lock comes too,
+ * when the Worker has one (GYM_CODE).
  */
-function keyGuide(season: number, gym: boolean): Guide {
+function keyGuide(season: number, gym: boolean, gymCode: string | undefined): Guide {
   return {
     heading: "Så kommer du in i klubbhuset",
     before: [
@@ -108,7 +109,13 @@ function keyGuide(season: number, gym: boolean): Guide {
     after: [
       "Har du redan Parakey kommer ingen inbjudan: nyckeln dyker upp i appen.",
       `Nyckeln gäller till och med 31 december ${season}.`,
-      ...(gym ? ["Gymmet i klubbhuset har ett eget kodlås. Koden och löpande information om gymmet kommer i gymmets Messenger-grupp."] : []),
+      ...(gym
+        ? [
+            gymCode
+              ? `Gymmet i klubbhuset har ett eget kodlås. Koden är ${gymCode}. Löpande information om gymmet kommer i gymmets Messenger-grupp.`
+              : "Gymmet i klubbhuset har ett eget kodlås. Koden och löpande information om gymmet kommer i gymmets Messenger-grupp.",
+          ]
+        : []),
       "Kommer ingen inbjudan, eller syns ingen nyckel i appen? Svara på det här mejlet.",
     ],
   };
@@ -122,8 +129,10 @@ export type Rendered = { readonly subject: string; readonly text: string; readon
 /**
  * The subject, text and HTML of a queued message, all from its payload, so every attempt sends the
  * same request. Throws MailRefused for an unknown template or a payload that does not fit it.
+ * `gymCode` is the gym's code as the Worker has it when the mail is sent, not when it was queued: a
+ * new code reaches every mail still waiting.
  */
-export function render(template: string, payload: unknown): Rendered {
+export function render(template: string, payload: unknown, gymCode?: string): Rendered {
   if (!isRecord(payload)) throw new MailRefused("payload is not an object");
   const club = field(payload, "club", isText);
   const season = field(payload, "season", isWhole);
@@ -136,7 +145,7 @@ export function render(template: string, payload: unknown): Rendered {
     const payment = { swish: field(payload, "swish", isText), bankgiro: field(payload, "bankgiro", isText), reference: field(payload, "reference", isText), when };
     // Absent on a payload queued before keys went to everyone: that mail is sent without the guide.
     const gym = payload["gym"] === undefined ? undefined : field(payload, "gym", isBoolean);
-    const guide = gym === undefined ? undefined : keyGuide(season, gym);
+    const guide = gym === undefined ? undefined : keyGuide(season, gym, gymCode);
     const subject = `Din anmälan till ${club} ${season}`;
     const closing = "Har du frågor? Svara på det här mejlet.";
     return {
@@ -152,7 +161,7 @@ export function render(template: string, payload: unknown): Rendered {
   if (template === "payment-receipt") {
     // Absent on a receipt queued before keys went to everyone: that mail is sent as it was written.
     const gym = payload["gym"] === undefined ? undefined : field(payload, "gym", isBoolean);
-    const guide = gym === undefined ? undefined : keyGuide(season, gym);
+    const guide = gym === undefined ? undefined : keyGuide(season, gym, gymCode);
     const subject = `Kvitto: medlemskap i ${club} ${season}`;
     const closing = guide ? "Har du frågor? Svara på det här mejlet." : "Har du betalat för gymmet kommer nyckeln i ett eget mejl från Parakey.";
     return {
@@ -172,7 +181,7 @@ const startOfUtcDay = (at: Date): Date => new Date(Date.UTC(at.getUTCFullYear(),
 export type Drained = { readonly sent: number; readonly retried: number; readonly failed: number; readonly paused: boolean };
 
 /** One pass over what is due. Meant for a schedule (hourly); safe beside signups and beside another drain. */
-export async function drainMail({ outbox, mailer, alert, log, now: clock }: Deps): Promise<Drained> {
+export async function drainMail({ outbox, mailer, alert, log, now: clock, gymCode }: Deps): Promise<Drained> {
   const now = clock();
   const tally = { sent: 0, retried: 0, failed: 0, paused: false };
   const room = DAILY_BUDGET - (await outbox.usedSince(startOfUtcDay(now)));
@@ -184,7 +193,7 @@ export async function drainMail({ outbox, mailer, alert, log, now: clock }: Deps
   const due = await outbox.claim(now, Math.min(BATCH, room), new Date(now.getTime() + LEASE_MS));
   for (const [i, mail] of due.entries()) {
     try {
-      const { subject, text, html, inline } = render(mail.template, mail.payload);
+      const { subject, text, html, inline } = render(mail.template, mail.payload, gymCode);
       await mailer.send({ to: mail.to, subject, text, html, inline, idempotencyKey: `email_outbox/${mail.id}` });
       await outbox.sent(mail.id, clock());
       tally.sent++;

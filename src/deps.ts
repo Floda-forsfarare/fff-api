@@ -35,6 +35,11 @@ export type Deps = {
   readonly background?: (work: Promise<unknown>) => void;
   /** Tell a human that something needs them. Must not throw, and must never be given a personnummer. */
   readonly alert: (subject: string, detail: string) => Promise<void>;
+  /**
+   * The code of the gym's lock, put in the mails of a signup with gym. A secret (GYM_CODE), because
+   * the repository is public. Absent: those mails say the code comes in the gym's Messenger group.
+   */
+  readonly gymCode?: string;
 };
 
 /** What a use case answers: an HTTP status and a JSON body, with no HTTP machinery involved. */

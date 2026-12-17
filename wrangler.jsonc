@@ -35,7 +35,9 @@
   // DATABASE_URL, RESEND_API_KEY, GOOGLE_SHEET_ID, GOOGLE_CLIENT_EMAIL, GOOGLE_PRIVATE_KEY, OTLP_TOKEN,
   // PARAKEY_TOKEN and PARAKEY_ALLOWED_EMAILS for the clubhouse keys in both flows (the second is a
   // secret because it holds addresses: "everyone", or a list; unset, nobody gets a key), and for
-  // PAYMENT "card" also STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and SEALING_KEY.
+  // PAYMENT "card" also STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and SEALING_KEY. GYM_CODE, the code
+  // of the gym's lock, is a secret because this repository is public: the mails of a signup with gym
+  // give it (unset, they say it comes in the gym's Messenger group).
   // Test period: the form on the dev site (since 2026-12-13 its own Worker on workers.dev, while
   // www has the real site with its form closed), signups in the spreadsheet's tab "Test". At
   // go-live, in two changes (docs/drift.md in fff-site, "End the test period"):

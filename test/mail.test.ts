@@ -160,6 +160,14 @@ function drainWorld(mailer: Mailer, at = "2026-11-24T12:00:00Z") {
   return { deps, outbox, alerts, logs: logger.lines, clock };
 }
 
+test("the drain gives the gym's code the Worker has when it sends, to a signup with gym", async () => {
+  const mailer = memoryMailer();
+  const w = drainWorld(mailer);
+  await w.outbox.enqueue(queued());
+  await drainMail({ ...w.deps, gymCode: "1234" });
+  assert.ok(mailer.sent[0]?.text.includes("Gymmet i klubbhuset har ett eget kodlås. Koden är 1234."), mailer.sent[0]?.text);
+});
+
 test("the drain sends what is due, once, with the outbox id as the idempotency key", async () => {
   const mailer = memoryMailer();
   const w = drainWorld(mailer);
@@ -170,6 +178,7 @@ test("the drain sends what is due, once, with the outbox id as the idempotency k
   assert.equal(mailer.sent[0]?.idempotencyKey, `email_outbox/${mail.id}`);
   assert.equal(mailer.sent[0]?.subject, "Din anmälan till Floda Forsfarare 2027");
   assert.ok(mailer.sent[0]?.html?.includes("Tack för din anmälan!"), "the HTML version goes along");
+  assert.ok(!mailer.sent[0]?.text.includes("Koden är"), "a Worker without the gym's code sends none");
   assert.deepEqual(mailer.sent[0]?.inline, [LOGO]);
   assert.equal(w.outbox.rows.get(mail.id)?.status, "sent");
 });
@@ -299,6 +308,10 @@ test("a confirmation says what to pay, where and by when; a receipt what was pai
   const closing = "Har du frågor? Svara på det här mejlet.";
   assert.equal(confirmation.text, payment + guide + gym + noInvitation + closing);
   assert.equal(render("signup-confirmation", { ...CONFIRMATION, gym: false }).text, payment + guide + noInvitation + closing, "the key for everyone; the gym's code lock only with gym");
+  const coded = "Gymmet i klubbhuset har ett eget kodlås. Koden är 1234. Löpande information om gymmet kommer i gymmets Messenger-grupp.\n";
+  assert.equal(render("signup-confirmation", CONFIRMATION, "1234").text, payment + guide + coded + noInvitation + closing, "with the Worker's code, the mail gives it");
+  assert.ok(render("signup-confirmation", CONFIRMATION, "1234").html.includes("Koden är 1234."), "and so does its HTML");
+  assert.equal(render("signup-confirmation", { ...CONFIRMATION, gym: false }, "1234").text, payment + guide + noInvitation + closing, "no gym, no code, whatever the Worker has");
   const { gym: _, ...queuedBefore } = CONFIRMATION;
   assert.equal(render("signup-confirmation", queuedBefore).text, payment + closing, "queued before keys went to everyone: sent as it was written");
   assert.throws(() => render("signup-confirmation", { ...CONFIRMATION, gym: "yes" }), /payload.gym is malformed/);
@@ -311,6 +324,11 @@ test("a confirmation says what to pay, where and by when; a receipt what was pai
   const keyed = render("payment-receipt", { club: "Floda Forsfarare", season: 2027, lines: [{ label: "Medlemskap Vuxen (säsong 2027)", amountKr: 450 }], totalKr: 450, gym: true });
   assert.equal(keyed.text, "Tack för din betalning och välkommen till Floda Forsfarare!\n\nMedlemskap Vuxen (säsong 2027): 450 kr\n\nSumma: 450 kr\n\n" + guide + gym + noInvitation + closing, "the same guide as the confirmation, then the usual closing");
   assert.ok(keyed.html.includes(">Så kommer du in i klubbhuset</h2>"));
+  assert.equal(
+    render("payment-receipt", { club: "Floda Forsfarare", season: 2027, lines: [{ label: "Medlemskap Vuxen (säsong 2027)", amountKr: 450 }], totalKr: 450, gym: true }, "1234").text,
+    "Tack för din betalning och välkommen till Floda Forsfarare!\n\nMedlemskap Vuxen (säsong 2027): 450 kr\n\nSumma: 450 kr\n\n" + guide + coded + noInvitation + closing,
+    "the receipt gives the code the same way",
+  );
   assert.throws(() => render("payment-receipt", { club: "Floda Forsfarare", season: 2027, lines: [], totalKr: 0, gym: "yes" }), /payload.gym is malformed/);
 });
 
