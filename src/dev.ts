@@ -73,6 +73,7 @@ const deps: Deps = {
   log,
   alert: async (subject, detail) => log("error", "alert", { subject, detail }),
   ...(process.env["GYM_CODE"]?.trim() ? { gymCode: process.env["GYM_CODE"].trim() } : {}),
+  ...(process.env["GYM_BOOKING_URL"]?.trim() ? { gymBookingUrl: process.env["GYM_BOOKING_URL"].trim() } : {}),
 };
 
 createServer(async (req, res) => {

@@ -40,6 +40,11 @@ export type Deps = {
    * the repository is public. Absent: those mails say the code comes in the gym's Messenger group.
    */
   readonly gymCode?: string;
+  /**
+   * The gym's booking calendar, put in the same mails. A secret (GYM_BOOKING_URL) too: only members
+   * are to have it (Erik, 2026-12-19). Absent: the mails do not mention the calendar.
+   */
+  readonly gymBookingUrl?: string;
 };
 
 /** What a use case answers: an HTTP status and a JSON body, with no HTTP machinery involved. */
