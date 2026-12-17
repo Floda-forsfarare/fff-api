@@ -70,7 +70,9 @@ function paymentBox(payment: NonNullable<HtmlMail["payment"]>): string {
 }
 
 function guideSection(guide: Guide): string {
-  const para = (text: string): string => `<p style="margin:0 0 10px;font-size:15px;line-height:1.55;">${escapeHtml(text)}</p>`;
+  // A web address in the guide's text is a link in the HTML; the text mail shows it as it is.
+  const linked = (text: string): string => escapeHtml(text).replace(/https:\/\/[^\s<]+/g, (url) => `<a href="${url}" style="color:${BLUE};">${url}</a>`);
+  const para = (text: string): string => `<p style="margin:0 0 10px;font-size:15px;line-height:1.55;">${linked(text)}</p>`;
   return (
     `<h2 style="margin:28px 0 10px;font-weight:normal;font-size:20px;line-height:1.25;color:${BLUE};">${escapeHtml(guide.heading)}</h2>` +
     guide.before.map(para).join("") +
