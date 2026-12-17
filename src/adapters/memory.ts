@@ -3,6 +3,7 @@
  * here should be wired into a deployment (the Worker counts signups with Cloudflare's rate limiting).
  */
 import type {
+  Captcha,
   CheckoutSession,
   CheckoutRequest,
   DoorAccess,
@@ -10,6 +11,10 @@ import type {
   FederationRegistry,
   FederationResult,
   GrantResult,
+  FaultReport,
+  FaultReportRow,
+  FaultReports,
+  ReportSheet,
   Household,
   IntakeSignup,
   Logger,
@@ -21,6 +26,8 @@ import type {
   OutboxOutcome,
   PaidEvent,
   Payments,
+  Photo,
+  PhotoStore,
   QueuedMail,
   RateLimiter,
   SignupIntake,
@@ -225,5 +232,87 @@ export function memoryLimiter(max: number, windowMs = Number.POSITIVE_INFINITY, 
       used.set(key, current);
       return current.count <= max;
     },
+  };
+}
+
+/** The database's copy of the fault reports; `rows` is there for tests to look into. */
+export function memoryFaultReports(): FaultReports & { readonly rows: Map<string, FaultReport & { inSheetAt: Date | null }> } {
+  const rows = new Map<string, FaultReport & { inSheetAt: Date | null }>();
+  const alerted = new Set<string>();
+  return {
+    rows,
+    async add(report) {
+      if (rows.has(report.id) || [...rows.values()].some((row) => row.reference === report.reference)) throw new Error(`duplicate fault report ${report.id}`);
+      rows.set(report.id, { ...structuredClone(report), inSheetAt: null });
+    },
+    async notInSheet(limit) {
+      return [...rows.values()]
+        .filter((row) => row.inSheetAt === null)
+        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+        .slice(0, limit)
+        .map(({ inSheetAt: _, ...report }) => structuredClone(report));
+    },
+    async inSheet(id, at) {
+      const row = rows.get(id);
+      if (row) row.inSheetAt = at;
+    },
+    async alertOnce(id) {
+      if (!rows.has(id) || alerted.has(id)) return false;
+      alerted.add(id);
+      return true;
+    },
+    async forgetReporters(before) {
+      let count = 0;
+      for (const row of rows.values()) {
+        if (row.createdAt < before && (row.name !== null || row.email !== null)) {
+          Object.assign(row, { name: null, email: null });
+          count++;
+        }
+      }
+      return count;
+    },
+  };
+}
+
+/**
+ * The board's spreadsheet of reports: an appended report is a row with status "Ny". A test edits
+ * `table` to stand for the board's changes, and sets `fail` to make Google unreachable.
+ */
+export function memoryReportSheet(): ReportSheet & { readonly table: FaultReportRow[]; readonly appended: FaultReport[]; fail: boolean } {
+  const table: FaultReportRow[] = [];
+  const appended: FaultReport[] = [];
+  const sheet = {
+    table,
+    appended,
+    fail: false,
+    async append(report: FaultReport) {
+      if (sheet.fail) throw new Error("Google Sheets append 503");
+      appended.push(report);
+      const reportedOn = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm", dateStyle: "short" }).format(report.createdAt);
+      table.push({ reference: report.reference, what: report.what, description: report.description, reportedOn, status: "Ny", fixedOn: null });
+    },
+    async rows() {
+      if (sheet.fail) throw new Error("Google Sheets read 503");
+      return [...table];
+    },
+  };
+  return sheet;
+}
+
+export function memoryPhotos(): PhotoStore & { readonly stored: Map<string, Photo & { readonly body: Uint8Array }> } {
+  const stored = new Map<string, Photo & { readonly body: Uint8Array }>();
+  return {
+    stored,
+    put: async (key, photo, contentType) => void stored.set(key, { body: new Uint8Array(await photo.arrayBuffer()), contentType }),
+    get: async (key) => stored.get(key) ?? null,
+  };
+}
+
+/** Passes every token but "fail", and keeps what it was asked. */
+export function memoryCaptcha(): Captcha & { readonly asked: string[] } {
+  const asked: string[] = [];
+  return {
+    asked,
+    passes: async (token, clientIp) => (asked.push(`${token}@${clientIp}`), token !== "" && token !== "fail"),
   };
 }

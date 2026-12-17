@@ -1,6 +1,7 @@
 /**
- * Postgres (Neon) through node-postgres: the mail outbox (migrations/0001_email_outbox.sql) and the
- * member registry for card payments (migrations/0002_member_registry.sql).
+ * Postgres (Neon) through node-postgres: the mail outbox (migrations/0001_email_outbox.sql), the
+ * member registry for card payments (migrations/0002_member_registry.sql) and the copy of the
+ * clubhouse's fault reports (migrations/0003_fault_report.sql).
  *
  * The outbox's `claim` is one statement: the inner select takes due rows FOR UPDATE SKIP LOCKED, so
  * two drains running at once never take the same row, and the update leases them before the
@@ -8,7 +9,7 @@
  */
 import type { QueryResult, QueryResultRow } from "pg";
 
-import type { FeeLine, GymAccess, Household, MailOutbox, MemberRegistry, OutboxEntry, Person, QueuedMail } from "../ports.ts";
+import type { FeeLine, GymAccess, FaultReport, FaultReports, Household, MailOutbox, MemberRegistry, OutboxEntry, Person, QueuedMail } from "../ports.ts";
 
 /**
  * The connection string with an `sslmode` of prefer, require or verify-ca (Neon gives require)
@@ -257,6 +258,48 @@ export function postgresRegistry(db: Database): MemberRegistry {
       // People and their federation entries go with the household (on delete cascade).
       const result = await db.query(`delete from household where not paid and created_at < $1`, [olderThan]);
       return result.rowCount ?? 0;
+    },
+  };
+}
+
+// ---------- The clubhouse's fault reports ----------
+
+function faultReportOf(row: Row): FaultReport {
+  return {
+    id: String(row["id"]),
+    reference: String(row["reference"]),
+    what: String(row["what"]),
+    description: String(row["description"]),
+    photoUrls: row["photo_urls"] as string[],
+    name: text(row["name"]),
+    email: text(row["email"]),
+    createdAt: new Date(row["created_at"] as Date),
+  };
+}
+
+/** The same contract as memoryFaultReports (test/reports.test.ts runs both). */
+export function postgresFaultReports(db: Queryable): FaultReports {
+  return {
+    async add(r) {
+      await db.query(
+        "insert into fault_report (id, reference, what, description, photo_urls, name, email, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8)",
+        [r.id, r.reference, r.what, r.description, JSON.stringify(r.photoUrls), r.name, r.email, r.createdAt],
+      );
+    },
+    async notInSheet(limit) {
+      const { rows } = await db.query<Row>("select * from fault_report where in_sheet_at is null order by created_at limit $1", [limit]);
+      return rows.map(faultReportOf);
+    },
+    async inSheet(id, at) {
+      await db.query("update fault_report set in_sheet_at = $2 where id = $1", [id, at]);
+    },
+    async alertOnce(id, at) {
+      const { rowCount } = await db.query("update fault_report set alerted_at = $2 where id = $1 and alerted_at is null", [id, at]);
+      return rowCount === 1;
+    },
+    async forgetReporters(before) {
+      const { rowCount } = await db.query("update fault_report set name = null, email = null where created_at < $1 and (name is not null or email is not null)", [before]);
+      return rowCount ?? 0;
     },
   };
 }

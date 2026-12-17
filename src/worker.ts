@@ -22,13 +22,17 @@ import type { QueryResultRow } from "pg";
 import { idrottsarenanPending } from "./adapters/idrottsarenan.ts";
 import { otlpLogger } from "./adapters/otlp.ts";
 import { parakeyDoor } from "./adapters/parakey.ts";
-import { oneConnection, postgresOutbox, postgresRegistry, verifyFull } from "./adapters/postgres.ts";
+import { oneConnection, postgresFaultReports, postgresOutbox, postgresRegistry, verifyFull } from "./adapters/postgres.ts";
 import type { Queryable } from "./adapters/postgres.ts";
+import { r2Photos } from "./adapters/r2.ts";
+import type { R2Like } from "./adapters/r2.ts";
 import { resendMailer } from "./adapters/resend.ts";
-import { sheetsIntake } from "./adapters/sheets.ts";
+import { sheetsFaultReports, sheetsIntake } from "./adapters/sheets.ts";
 import { stripePayments } from "./adapters/stripe.ts";
+import { turnstile } from "./adapters/turnstile.ts";
 import { clubConfig, MANUAL_PAYMENT } from "./club.ts";
-import type { Deps } from "./deps.ts";
+import type { Deps, FaultReportDeps } from "./deps.ts";
+import { reportChores } from "./reports.ts";
 import { handle } from "./http.ts";
 import { consoleLogger } from "./log.ts";
 import { drainMail, MAIL_FROM, MAIL_REPLY_TO, purgeMail, queueThenSend } from "./mail.ts";
@@ -65,7 +69,16 @@ type Env = {
   readonly PARAKEY_ACCESS_ID?: string;
   /** Who may be given a clubhouse key: "everyone", or addresses separated by commas. Unset: nobody. */
   readonly PARAKEY_ALLOWED_EMAILS?: string;
-  /** Cloudflare's rate limiting binding for the signup form (wrangler.jsonc, `ratelimits`). */
+  /** The spreadsheet of the clubhouse's fault reports, and its tab; the service account is the signups'. */
+  readonly REPORTS_SHEET_ID?: string;
+  readonly REPORTS_SHEET_TAB?: string;
+  /** The sites that show the page for fault reports, separated by commas: they may read the list and send reports. */
+  readonly REPORTS_ORIGINS?: string;
+  /** Turnstile's secret key, for the report form's robot check. */
+  readonly TURNSTILE_SECRET?: string;
+  /** The R2 bucket of the reports' photos (wrangler.jsonc, `r2_buckets`). */
+  readonly REPORT_PHOTOS?: R2Like;
+  /** Cloudflare's rate limiting binding for the signup form and the fault reports (wrangler.jsonc, `ratelimits`). */
   readonly SIGNUP_LIMITER?: { limit(options: { readonly key: string }): Promise<{ readonly success: boolean }> };
 };
 
@@ -114,8 +127,8 @@ const notWired = <T extends object>(name: string): T =>
       property === "then" ? undefined : property === "live" ? false : () => { throw new Error(`${name}.${String(property)}: the card flow is not wired in this deployment`); },
   });
 
-/** What lives as long as the isolate: the logger and the spreadsheet's access token. */
-type Isolate = { readonly log: Logger; readonly flush: () => Promise<void>; readonly intake: ReturnType<typeof sheetsIntake> };
+/** What lives as long as the isolate: the logger, the spreadsheets' access tokens and the report list's cache. */
+type Isolate = { readonly log: Logger; readonly flush: () => Promise<void>; readonly intake: ReturnType<typeof sheetsIntake>; readonly reportSheet: ReturnType<typeof sheetsFaultReports> | null };
 let isolate: Isolate | null = null;
 
 function isolateParts(env: Env): Isolate {
@@ -131,6 +144,9 @@ function isolateParts(env: Env): Isolate {
     flush: otlp?.flush ?? (async () => undefined),
     // A key pasted from Google's JSON file has its line breaks written as \n.
     intake: sheetsIntake({ spreadsheetId: google.GOOGLE_SHEET_ID, tab: google.GOOGLE_SHEET_TAB, clientEmail: google.GOOGLE_CLIENT_EMAIL, privateKey: google.GOOGLE_PRIVATE_KEY.replaceAll("\\n", "\n") }),
+    reportSheet: env.REPORTS_SHEET_ID
+      ? sheetsFaultReports({ spreadsheetId: env.REPORTS_SHEET_ID, tab: env.REPORTS_SHEET_TAB || "Felanmälningar", clientEmail: google.GOOGLE_CLIENT_EMAIL, privateKey: google.GOOGLE_PRIVATE_KEY.replaceAll("\\n", "\n") })
+      : null,
   };
   return isolate;
 }
@@ -144,6 +160,28 @@ function rateLimit(env: Env): RateLimiter {
   const binding = env.SIGNUP_LIMITER;
   if (!binding) throw new Error("missing configuration: SIGNUP_LIMITER");
   return { consume: async (key) => (await binding.limit({ key })).success };
+}
+
+/**
+ * The clubhouse's fault reports, once the spreadsheet, Turnstile, the photo bucket and the sites are all
+ * there; until then they are off and their routes answer 404, and the rest of the service runs. The
+ * bucket and the sites are in wrangler.jsonc, so the two secrets turn the reports on: quiet while
+ * neither is set, a warning when one is set without the rest.
+ */
+export function reportParts(env: Env, db: Queryable, sheet: Isolate["reportSheet"], notify: string, log: Logger): FaultReportDeps | undefined {
+  const names = ["REPORTS_SHEET_ID", "TURNSTILE_SECRET", "REPORT_PHOTOS", "REPORTS_ORIGINS"] as const;
+  if (!sheet || !env.REPORT_PHOTOS || !env.TURNSTILE_SECRET || !env.REPORTS_ORIGINS) {
+    if (env.REPORTS_SHEET_ID || env.TURNSTILE_SECRET) log("warn", "config.reports_incomplete", { missing: names.filter((name) => !env[name]).join(", ") });
+    return undefined;
+  }
+  return {
+    store: postgresFaultReports(db),
+    sheet,
+    photos: r2Photos(env.REPORT_PHOTOS),
+    captcha: turnstile(env.TURNSTILE_SECRET),
+    origins: env.REPORTS_ORIGINS.split(",").map((origin) => origin.trim()).filter(Boolean),
+    notify,
+  };
 }
 
 /** A door that grants nothing: Parakey is not configured. Not a fault, so nobody is alerted. */
@@ -193,12 +231,14 @@ function invocation(env: Env): { readonly deps: Deps; readonly done: () => Promi
   const queue = queueThenSend(postgresOutbox(db));
   const pending: Promise<unknown>[] = [];
   const club = clubConfig(SITE_ORIGIN, new Date());
+  const replyTo = env.MAIL_REPLY_TO || MAIL_REPLY_TO;
+  const faultReports = reportParts(env, db, parts.reportSheet, replyTo, parts.log);
   const deps: Deps = {
     club,
     ...payment(env, db, parts.intake, club.slug),
     federation: idrottsarenanPending,
     outbox: queue.outbox,
-    mailer: resendMailer({ apiKey: RESEND_API_KEY, from: env.MAIL_FROM || MAIL_FROM, replyTo: env.MAIL_REPLY_TO || MAIL_REPLY_TO }),
+    mailer: resendMailer({ apiKey: RESEND_API_KEY, from: env.MAIL_FROM || MAIL_FROM, replyTo }),
     limiter: rateLimit(env),
     now: () => new Date(),
     newId: () => crypto.randomUUID(),
@@ -206,6 +246,7 @@ function invocation(env: Env): { readonly deps: Deps; readonly done: () => Promi
     alert: async (subject, detail) => parts.log("error", "alert", { subject, detail }),
     background: (work) => void pending.push(work),
     ...(env.GYM_CODE?.trim() ? { gymCode: env.GYM_CODE.trim() } : {}),
+    ...(faultReports ? { faultReports } : {}),
   };
   // Work that outlived the answer settles first (the queueing may be part of it), then what was
   // queued is sent, and only then does the connection close.
@@ -237,9 +278,11 @@ export default {
       const purged = await purgeMail(run.deps);
       // With card payment, signups never paid go after four days (signup.ts, purgeAbandoned).
       const unpaidPurged = run.deps.manual ? 0 : await purgeAbandoned(run.deps);
+      // The fault reports on their own: a spreadsheet that fails must not look like the mail failing.
+      const reported = run.deps.faultReports ? await reportChores(run.deps, run.deps.faultReports).catch((error: unknown) => (run.deps.log("error", "reports.cron_failed", { error: message(error) }), null)) : null;
       // A line every run, even with nothing to send: the heartbeat Grafana alerts on when it stops,
       // whether the schedule stopped or the run failed before it got here.
-      run.deps.log("info", "cron.ran", { ...drained, purged, unpaidPurged });
+      run.deps.log("info", "cron.ran", { ...drained, purged, unpaidPurged, reportsWritten: reported?.written ?? 0, reportsUnwritten: reported?.unwritten ?? 0, reportsForgotten: reported?.forgotten ?? 0 });
     } catch (error) {
       run.deps.log("error", "mail.drain_failed", { error: message(error) });
     } finally {

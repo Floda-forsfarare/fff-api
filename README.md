@@ -1,7 +1,8 @@
 # fff-api
 
 The membership API of Floda Forsfarare, a canoe club: signups, payment, the board's spreadsheet,
-member mail and clubhouse keys. A Cloudflare Worker with Neon Postgres.
+member mail, clubhouse keys and the clubhouse's fault reports. A Cloudflare Worker with Neon Postgres
+and R2.
 
 ## License
 

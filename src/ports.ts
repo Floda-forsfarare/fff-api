@@ -312,3 +312,63 @@ export interface RateLimiter {
   /** Count one attempt against `key`; false when the key has used up its allowance. */
   consume(key: string): Promise<boolean>;
 }
+
+// ---------- The clubhouse's fault reports ----------
+
+/** A fault report as it was sent. The name and email are optional, and never shown on the site. */
+export type FaultReport = {
+  readonly id: string;
+  readonly reference: string;
+  readonly what: string;
+  readonly description: string;
+  /** Where the photos are shown to the board (GET /api/reports/photos/<key>), in the order sent. */
+  readonly photoUrls: readonly string[];
+  readonly name: string | null;
+  readonly email: string | null;
+  readonly createdAt: Date;
+};
+
+/** The copy of every report, in the database. */
+export interface FaultReports {
+  add(report: FaultReport): Promise<void>;
+  /** Reports not yet written to the board's spreadsheet, oldest first. */
+  notInSheet(limit: number): Promise<readonly FaultReport[]>;
+  inSheet(id: string, at: Date): Promise<void>;
+  /** Marks that a person was told the report is not in the spreadsheet: true the first time only. */
+  alertOnce(id: string, at: Date): Promise<boolean>;
+  /** Clears the reporter's name and email on reports from before `before`. Returns how many. */
+  forgetReporters(before: Date): Promise<number>;
+}
+
+/** A report as the site lists it: the spreadsheet's row, with the status the board has set. */
+export type FaultReportRow = {
+  readonly reference: string;
+  readonly what: string;
+  readonly description: string;
+  /** YYYY-MM-DD, the day it came in ("Anmäld"), or null if the board wrote something else there. */
+  readonly reportedOn: string | null;
+  readonly status: string;
+  /** YYYY-MM-DD, when the board has set it. */
+  readonly fixedOn: string | null;
+};
+
+/** The board's spreadsheet of reports. */
+export interface ReportSheet {
+  append(report: FaultReport): Promise<void>;
+  /** Every report in it, in the sheet's order. */
+  rows(): Promise<readonly FaultReportRow[]>;
+}
+
+export type Photo = { readonly body: ReadableStream | Uint8Array; readonly contentType: string };
+
+/** Where the photos of a report are kept. */
+export interface PhotoStore {
+  put(key: string, photo: Blob, contentType: string): Promise<void>;
+  get(key: string): Promise<Photo | null>;
+}
+
+/** The check that a person, not a script, sent the form (Cloudflare Turnstile). */
+export interface Captcha {
+  /** Whether the token from the visitor's browser passes. Never throws: a check that cannot be made is a no. */
+  passes(token: string, clientIp: string): Promise<boolean>;
+}
