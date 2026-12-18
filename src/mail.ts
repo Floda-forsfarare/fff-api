@@ -11,6 +11,7 @@
  * rest for the next day. Mass mailings to members never go through here: the board sends those
  * from Idrottsarenan.
  */
+import { GYM_BOOKING_URL } from "./club.ts";
 import type { Deps } from "./deps.ts";
 import { scrub } from "./log.ts";
 import { LOGO, renderHtml } from "./mail-html.ts";
@@ -92,7 +93,7 @@ const swedishDate = (isoDate: string): string => new Intl.DateTimeFormat("sv-SE"
  * paid by hand and in a card receipt, whenever the payload carries `gym`. Parakey sends its own
  * invitation only to an address it has no account for (proven against the club's door, 2026-07-12);
  * an existing account just finds the key in the app. With gym, the code of the gym's lock comes too,
- * when the Worker has one (GYM_CODE).
+ * when the Worker has one (GYM_CODE), and where sessions are booked.
  */
 function keyGuide(season: number, gym: boolean, gymCode: string | undefined): Guide {
   return {
@@ -114,6 +115,7 @@ function keyGuide(season: number, gym: boolean, gymCode: string | undefined): Gu
             gymCode
               ? `Gymmet i klubbhuset har ett eget kodlås. Koden är ${gymCode}. Löpande information om gymmet kommer i gymmets Messenger-grupp.`
               : "Gymmet i klubbhuset har ett eget kodlås. Koden och löpande information om gymmet kommer i gymmets Messenger-grupp.",
+            `Gympass på högst en och en halv timme bokas i gymmets bokningskalender: ${GYM_BOOKING_URL}`,
           ]
         : []),
       "Kommer ingen inbjudan, eller syns ingen nyckel i appen? Svara på det här mejlet.",

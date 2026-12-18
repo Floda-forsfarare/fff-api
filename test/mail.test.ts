@@ -303,12 +303,13 @@ test("a confirmation says what to pay, where and by when; a receipt what was pai
     "3. Vid dörren: öppna appen och tryck på låsets namn. Grönt betyder att dörren är öppen. Gult betyder att du ska gå närmare och försöka igen.\n\n" +
     "Har du redan Parakey kommer ingen inbjudan: nyckeln dyker upp i appen.\n" +
     "Nyckeln gäller till och med 31 december 2027.\n";
-  const gym = "Gymmet i klubbhuset har ett eget kodlås. Koden och löpande information om gymmet kommer i gymmets Messenger-grupp.\n";
+  const booking = "Gympass på högst en och en halv timme bokas i gymmets bokningskalender: https://www.supersaas.se/schedule/FFF_GYM/Bokning_gym\n";
+  const gym = "Gymmet i klubbhuset har ett eget kodlås. Koden och löpande information om gymmet kommer i gymmets Messenger-grupp.\n" + booking;
   const noInvitation = "Kommer ingen inbjudan, eller syns ingen nyckel i appen? Svara på det här mejlet.\n\n";
   const closing = "Har du frågor? Svara på det här mejlet.";
   assert.equal(confirmation.text, payment + guide + gym + noInvitation + closing);
   assert.equal(render("signup-confirmation", { ...CONFIRMATION, gym: false }).text, payment + guide + noInvitation + closing, "the key for everyone; the gym's code lock only with gym");
-  const coded = "Gymmet i klubbhuset har ett eget kodlås. Koden är 1234. Löpande information om gymmet kommer i gymmets Messenger-grupp.\n";
+  const coded = "Gymmet i klubbhuset har ett eget kodlås. Koden är 1234. Löpande information om gymmet kommer i gymmets Messenger-grupp.\n" + booking;
   assert.equal(render("signup-confirmation", CONFIRMATION, "1234").text, payment + guide + coded + noInvitation + closing, "with the Worker's code, the mail gives it");
   assert.ok(render("signup-confirmation", CONFIRMATION, "1234").html.includes("Koden är 1234."), "and so does its HTML");
   assert.equal(render("signup-confirmation", { ...CONFIRMATION, gym: false }, "1234").text, payment + guide + noInvitation + closing, "no gym, no code, whatever the Worker has");
@@ -340,6 +341,8 @@ test("each mail also comes as HTML in the site's colours, with the logo inside a
   assert.ok(!mail.html.includes("<script>"));
   for (const part of ["Tack för din anmälan!", "400&nbsp;kr", "123 001 91 90", "344-4718", "FFF-EB66C623", "Betala senast 28 januari.", 'src="cid:logo"', "#9e3b2b"]) assert.ok(mail.html.includes(part), part);
   for (const part of [">Så kommer du in i klubbhuset</h2>", "<ol ", "<li style=\"margin:0 0 6px;\">Vänta på inbjudan från Parakey.", "Nyckeln gäller till och med 31 december 2027.", "gymmets Messenger-grupp"]) assert.ok(mail.html.includes(part), part);
+  assert.ok(mail.html.includes('bokningskalender: <a href="https://www.supersaas.se/schedule/FFF_GYM/Bokning_gym" style="color:#'), "the booking calendar is a link in the HTML");
+  assert.ok(!render("signup-confirmation", { ...CONFIRMATION, gym: false }).html.includes("supersaas"), "and only with gym");
   const { gym: _, ...queuedBefore } = CONFIRMATION;
   assert.ok(!render("signup-confirmation", queuedBefore).html.includes("klubbhuset"), "no guide in a mail queued before it existed");
   assert.deepEqual(mail.inline, [LOGO]);

@@ -9,6 +9,9 @@
 import { assertClub, seasonOnSale } from "./pricing.ts";
 import type { ClubConfig } from "./pricing.ts";
 
+/** Where gym sessions are booked, at most an hour and a half each (Erik, 2026-12-17). */
+export const GYM_BOOKING_URL = "https://www.supersaas.se/schedule/FFF_GYM/Bokning_gym";
+
 /** Where members pay while payment is by hand. The club page on the site shows the same numbers. */
 export const MANUAL_PAYMENT = { swish: "123 001 91 90", bankgiro: "344-4718" } as const;
 
