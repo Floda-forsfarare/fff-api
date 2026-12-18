@@ -22,11 +22,17 @@
   // No usage metrics to Cloudflare from wrangler, in CI or on a laptop.
   "send_metrics": false,
 
-  // The signup form's rate limit (src/worker.ts): at most 10 attempts a minute per client address and
-  // per email address, counted by Cloudflare for every isolate in a location. The period can only be
+  // The signup form's rate limit (src/worker.ts), also counting the fault reports under keys of
+  // their own: at most 10 attempts a minute per client address and per email address, counted by Cloudflare for every isolate in a location. The period can only be
   // 10 or 60 seconds. The namespace id is the counters' name on the account, so one no other Worker
   // would pick: two bindings with the same id share their counts.
   "ratelimits": [{ "name": "SIGNUP_LIMITER", "namespace_id": "48213", "simple": { "limit": 10, "period": 60 } }],
+
+  // The photos of the clubhouse's fault reports (src/reports.ts). The bucket must exist before a
+  // deploy with this binding: `npx wrangler r2 bucket create fff-report-photos`, with a lifecycle
+  // rule that deletes its objects after 360 days (fff-site's docs/drift.md, "The clubhouse's fault
+  // reports").
+  "r2_buckets": [{ "binding": "REPORT_PHOTOS", "bucket_name": "fff-report-photos" }],
 
   // Logs from console.log, kept by Cloudflare (Workers Logs), besides Grafana when OTLP is set.
   "observability": { "enabled": true },
@@ -37,7 +43,9 @@
   // secret because it holds addresses: "everyone", or a list; unset, nobody gets a key), and for
   // PAYMENT "card" also STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and SEALING_KEY. GYM_CODE, the code
   // of the gym's lock, is a secret because this repository is public: the mails of a signup with gym
-  // give it (unset, they say it comes in the gym's Messenger group).
+  // give it (unset, they say it comes in the gym's Messenger group). The clubhouse's fault reports need
+  // REPORTS_SHEET_ID (the board's spreadsheet "Felanmälan", shared with the service account as an
+  // editor) and TURNSTILE_SECRET (the report form's robot check); without both they are off.
   // Test period: the form on the dev site (since 2026-12-13 its own Worker on workers.dev, while
   // www has the real site with its form closed), signups in the spreadsheet's tab "Test". At
   // go-live, in two changes (docs/drift.md in fff-site, "End the test period"):
@@ -68,7 +76,11 @@
     // ULLG1jKk1u); from 2026-12-13 that is "everyone" on the dev site, Erik's choice, so a test
     // card payment gets the real key.
     "PARAKEY_DOMAIN_ID": "OZCrU51PHB",
-    "PARAKEY_ACCESS_ID": "kTp8HTqrh3"
+    "PARAKEY_ACCESS_ID": "kTp8HTqrh3",
+    // The clubhouse's fault reports: the spreadsheet's tab, and the sites whose page for them may read
+    // the list and send a report (www, and the dev site until "End the test period" removes it).
+    "REPORTS_SHEET_TAB": "Felanmälningar",
+    "REPORTS_ORIGINS": "https://www.flodaforsfarare.se,https://flodaforsfarare-site-dev.flodaforsfarare.workers.dev"
   }
 
   // Optional, recommended by Neon for Workers: Hyperdrive pools connections to Neon at Cloudflare.

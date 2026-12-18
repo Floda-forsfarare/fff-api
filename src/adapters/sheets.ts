@@ -10,7 +10,7 @@
  * The personnummer is written in the clear. That is the board's choice for as long as the
  * spreadsheet is the registry; who can open the spreadsheet can read it.
  */
-import type { IntakeSignup, SignupIntake } from "../ports.ts";
+import type { FaultReport, FaultReportRow, ReportSheet, IntakeSignup, SignupIntake } from "../ports.ts";
 
 export type SheetsConfig = {
   readonly spreadsheetId: string;
@@ -64,7 +64,10 @@ export function rowsOf(signup: IntakeSignup): (string | number)[][] {
   ]);
 }
 
-export function sheetsIntake(config: SheetsConfig): SignupIntake {
+type Account = Pick<SheetsConfig, "clientEmail" | "privateKey" | "fetch" | "now">;
+
+/** The service account's access token: asked for once, reused until a minute before it runs out. */
+function googleToken(config: Account): { readonly get: (signal: AbortSignal) => Promise<string>; readonly drop: () => void } {
   const send = config.fetch ?? fetch;
   const now = config.now ?? (() => new Date());
   let token: { readonly value: string; readonly expiresAt: number } | null = null;
@@ -97,6 +100,14 @@ export function sheetsIntake(config: SheetsConfig): SignupIntake {
     return token.value;
   }
 
+  return { get: accessToken, drop: () => void (token = null) };
+}
+
+const tabRange = (tab: string, cells: string): string => encodeURIComponent(`'${tab.replaceAll("'", "''")}'!${cells}`);
+
+export function sheetsIntake(config: SheetsConfig): SignupIntake {
+  const send = config.fetch ?? fetch;
+  const token = googleToken(config);
   const range = encodeURIComponent(`'${config.tab.replaceAll("'", "''")}'!A1`);
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(config.spreadsheetId)}/values/${range}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`;
 
@@ -106,15 +117,111 @@ export function sheetsIntake(config: SheetsConfig): SignupIntake {
       const signal = AbortSignal.timeout(config.deadlineMs ?? 12_000);
       const response = await send(url, {
         method: "POST",
-        headers: { Authorization: `Bearer ${await accessToken(signal)}`, "Content-Type": "application/json" },
+        headers: { Authorization: `Bearer ${await token.get(signal)}`, "Content-Type": "application/json" },
         body: JSON.stringify({ values: rowsOf(signup) }),
         signal,
       });
       // Read to its end so the connection is reused. The status is already known from the headers:
       // a body cut short at the deadline must not turn a row that was written into a failure.
       await response.arrayBuffer().catch(() => undefined);
-      if (response.status === 401) token = null;
+      if (response.status === 401) token.drop();
       if (!response.ok) throw new Error(`Google Sheets append ${response.status}`);
+    },
+  };
+}
+
+// ---------- The clubhouse's fault reports ----------
+
+/**
+ * The tab's header row, in the order the rows are written. "Status" and "Åtgärdad den" are the
+ * board's, and so is any column after them, such as "Område": the API neither writes nor reads it.
+ */
+export const REPORT_SHEET_COLUMNS: readonly string[] = ["Anmäld", "Referens", "Vad", "Beskrivning", "Bilder", "Namn", "E-post", "Status", "Åtgärdad den"];
+
+/** A new report's row: "Ny" until the board says otherwise, and no day fixed. */
+export const reportRowOf = (report: FaultReport): string[] => [
+  stockholm.format(report.createdAt),
+  report.reference,
+  report.what,
+  report.description,
+  report.photoUrls.join("\n"),
+  report.name ?? "",
+  report.email ?? "",
+  "Ny",
+  "",
+];
+
+export type ReportSheetConfig = Account & {
+  readonly spreadsheetId: string;
+  readonly tab: string;
+  /** How long a read of the rows is reused. The site's page asks on every visit. */
+  readonly cacheMs?: number;
+  readonly deadlineMs?: number;
+};
+
+/**
+ * The board's spreadsheet of fault reports. Rows are appended RAW, like a signup's. The rows read
+ * back are kept for a minute in this isolate, so the page's visits do not each cost a request
+ * to Google; a report appended here is read back at once.
+ */
+export function sheetsFaultReports(config: ReportSheetConfig): ReportSheet {
+  const send = config.fetch ?? fetch;
+  const now = config.now ?? (() => new Date());
+  const token = googleToken(config);
+  const base = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(config.spreadsheetId)}/values/`;
+  let cached: { readonly at: number; readonly rows: readonly FaultReportRow[] } | null = null;
+  /** Appends tried so far: a read that an append overlapped may lack its row, so it is not kept. */
+  let appends = 0;
+
+  /** The answer's body, or null if it was cut short: the status decides, as for a signup's row. */
+  async function call(url: string, init: RequestInit, what: string): Promise<string | null> {
+    const signal = AbortSignal.timeout(config.deadlineMs ?? 8_000);
+    const response = await send(url, { ...init, headers: { Authorization: `Bearer ${await token.get(signal)}`, "Content-Type": "application/json" }, signal });
+    // Read to its end, so its connection goes back to the pool. A body cut short at the deadline
+    // must not turn a row that was written into a failure, and a second row by the cron.
+    const body = await response.text().catch(() => null);
+    if (response.status === 401) token.drop();
+    // The status only: the body of a refusal can repeat what was sent.
+    if (!response.ok) throw new Error(`Google Sheets ${what} ${response.status}`);
+    return body;
+  }
+
+  return {
+    async append(report) {
+      try {
+        await call(`${base}${tabRange(config.tab, "A1")}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, { method: "POST", body: JSON.stringify({ values: [reportRowOf(report)] }) }, "append");
+      } finally {
+        // Also when it failed: Google may have written the row before the deadline cut it short.
+        appends++;
+        cached = null;
+      }
+    },
+    async rows() {
+      if (cached && now().getTime() - cached.at < (config.cacheMs ?? 60_000)) return cached.rows;
+      const seen = appends;
+      // As shown: the board's sheet formats "Åtgärdad den" yyyy-mm-dd, so a day comes back as one. A
+      // column formatted otherwise gives no day, and its fixed reports are not shown (shownReports).
+      const answer = await call(`${base}${tabRange(config.tab, "A1:I")}?valueRenderOption=FORMATTED_VALUE`, { method: "GET" }, "read");
+      if (answer === null) throw new Error("Google Sheets read: the answer was cut short");
+      const body = JSON.parse(answer) as { values?: unknown };
+      // NFC: an "Å" typed as "A" and a ring is still the "Å" of "Åtgärdad" and of the header.
+      const values = Array.isArray(body.values) ? (body.values as unknown[][]).map((row) => row.map((cell) => (typeof cell === "string" ? cell.normalize("NFC").trim() : String(cell ?? "")))) : [];
+      // The page reads columns by place: a header that moved means the columns did too.
+      if (REPORT_SHEET_COLUMNS.some((name, i) => values[0]?.[i] !== name)) throw new Error("the fault report sheet's header row is not the expected one");
+      const rows = values
+        .slice(1)
+        .filter((row) => row[1])
+        .map(([reportedAt = "", reference = "", what = "", description = "", , , , status = "", fixedOn = ""]) => ({
+          reference,
+          what,
+          description,
+          // "Anmäld" is written as "yyyy-mm-dd hh:mm"; a row the board typed in may hold anything.
+          reportedOn: /^\d{4}-\d{2}-\d{2}/.test(reportedAt) ? reportedAt.slice(0, 10) : null,
+          status: status || "Ny",
+          fixedOn: /^\d{4}-\d{2}-\d{2}$/.test(fixedOn) ? fixedOn : null,
+        }));
+      if (seen === appends) cached = { at: now().getTime(), rows };
+      return rows;
     },
   };
 }
