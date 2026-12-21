@@ -325,6 +325,8 @@ export type FaultReport = {
   readonly photoUrls: readonly string[];
   readonly name: string | null;
   readonly email: string | null;
+  /** Whether the site's page may list it: the reporter's choice in the form. */
+  readonly listed: boolean;
   readonly createdAt: Date;
 };
 
@@ -340,14 +342,17 @@ export interface FaultReports {
   forgetReporters(before: Date): Promise<number>;
 }
 
-/** A report as the site lists it: the spreadsheet's row, with the status the board has set. */
+/** A report as the board's spreadsheet has it, with the status the board has set. */
 export type FaultReportRow = {
+  /** Empty in a row the board typed in: only a report from the form gets one. */
   readonly reference: string;
   readonly what: string;
   readonly description: string;
   /** YYYY-MM-DD, the day it came in ("Anmäld"), or null if the board wrote something else there. */
   readonly reportedOn: string | null;
   readonly status: string;
+  /** Whether the page may list it, whatever its status ("Visas på sidan"). */
+  readonly listed: boolean;
 };
 
 /** The board's spreadsheet of reports. */

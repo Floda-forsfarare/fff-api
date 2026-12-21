@@ -5,9 +5,12 @@
  * 2026-12-18): what needs doing is the one field asked for, and the board adds what it needs in the
  * spreadsheet afterwards. A report is kept in the database as it was sent, mailed to the board
  * (info@) and written to the board's spreadsheet, where the board sets its status. The site's page
- * for fault reports lists them from the spreadsheet, so that a fault already reported is not
- * reported again: all of them but those the board hides ("Dold") and those fixed ("Åtgärdad"), so
- * the list stays short (Erik, 2026-12-19).
+ * for fault reports lists them from the spreadsheet, with what the board has typed in there itself
+ * (Erik, 2026-12-21: it is the one place for all that needs fixing), so that a known fault is not
+ * reported again: all of them but those the board hides ("Dold"), those fixed ("Åtgärdad"), so the
+ * list stays short (Erik, 2026-12-19), and those with "Nej" under "Visas på sidan", which is the
+ * reporter's choice in the form, and the board's for any row (Erik, 2026-12-21). That is a column of
+ * its own and not a status: a report the board starts working on stays off the page.
  *
  * Photos go to the board only. They are kept in R2 and linked from the spreadsheet and the mail,
  * under an address nobody can guess, and never listed on the page.
@@ -58,7 +61,7 @@ const text = (form: FormData, name: string): string => {
   return typeof value === "string" ? value.trim() : "";
 };
 
-type Valid = { readonly what: string; readonly description: string; readonly name: string | null; readonly email: string | null; readonly photos: readonly File[] };
+type Valid = { readonly what: string; readonly description: string; readonly name: string | null; readonly email: string | null; readonly listed: boolean; readonly photos: readonly File[] };
 
 /** The form's fields, or what is wrong with them, in words the visitor can act on. Only `what` is asked for. */
 export function validateReport(form: FormData): { readonly ok: true; readonly report: Valid } | { readonly ok: false; readonly errors: readonly string[] } {
@@ -67,6 +70,8 @@ export function validateReport(form: FormData): { readonly ok: true; readonly re
   const description = text(form, "description").replaceAll("\r\n", "\n");
   const name = text(form, "name");
   const email = text(form, "email");
+  // Only a "no" keeps it off the page: a site built before the choice sends nothing.
+  const listed = text(form, "listed") !== "no";
   const photos = form.getAll("photos").filter((value): value is File => typeof value !== "string" && value.size > 0);
 
   if (!what) errors.push("Skriv vad som behöver åtgärdas.");
@@ -77,7 +82,7 @@ export function validateReport(form: FormData): { readonly ok: true; readonly re
   if (photos.length > MAX_PHOTOS) errors.push(`Bifoga högst ${MAX_PHOTOS} bilder.`);
   if (photos.some((photo) => photo.size > MAX_PHOTO_BYTES)) errors.push(`En bild får vara högst ${MAX_PHOTO_BYTES / 1024 / 1024} MB.`);
 
-  return errors.length > 0 ? { ok: false, errors } : { ok: true, report: { what, description, name: name || null, email: email || null, photos } };
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, report: { what, description, name: name || null, email: email || null, listed, photos } };
 }
 
 /** What the mail to the board carries. Read back by src/mail.ts when it is sent. */
@@ -88,6 +93,7 @@ export type FaultReportMail = {
   readonly photoUrls: readonly string[];
   readonly name: string | null;
   readonly email: string | null;
+  readonly listed: boolean;
 };
 
 /**
@@ -123,10 +129,10 @@ export async function submitReport(deps: Deps, reports: FaultReportDeps, form: F
     photoUrls.push(`${origin}/api/reports/photos/${key}`);
   }
 
-  const { what, description, name, email } = checked.report;
-  const report: FaultReport = { id, reference: reportReferenceOf(id), what, description, photoUrls, name, email, createdAt: now() };
+  const { what, description, name, email, listed } = checked.report;
+  const report: FaultReport = { id, reference: reportReferenceOf(id), what, description, photoUrls, name, email, listed, createdAt: now() };
   await reports.store.add(report);
-  const payload: FaultReportMail = { reference: report.reference, what, description, photoUrls, name, email };
+  const payload: FaultReportMail = { reference: report.reference, what, description, photoUrls, name, email, listed };
   await outbox.enqueue({ id: newId(), to: reports.notify, template: "fault-report", payload });
   log("info", "reports.reported", { reference: report.reference, photos: photoUrls.length });
 
@@ -143,9 +149,12 @@ export async function submitReport(deps: Deps, reports: FaultReportDeps, form: F
 /** A status as the board may have typed it over the dropdown: "dold" hides a report as "Dold" does, and "åtgärdad" as "Åtgärdad". */
 const isStatus = (status: string, wanted: string): boolean => status.toLocaleLowerCase("sv-SE") === wanted.toLocaleLowerCase("sv-SE");
 
-/** Which of the spreadsheet's reports the page shows: the open ones, newest (the sheet's last) first. */
-export function shownReports(rows: readonly FaultReportRow[]): FaultReportRow[] {
-  return rows.filter((row) => !isStatus(row.status, STATUS_HIDDEN) && !isStatus(row.status, STATUS_FIXED)).reverse();
+/** Which of the spreadsheet's reports the page shows: the open ones that may be listed, newest (the sheet's last) first. */
+export function shownReports(rows: readonly FaultReportRow[]): Omit<FaultReportRow, "listed">[] {
+  return rows
+    .filter((row) => row.listed && !isStatus(row.status, STATUS_HIDDEN) && !isStatus(row.status, STATUS_FIXED))
+    .map(({ listed: _, ...shown }) => shown)
+    .reverse();
 }
 
 /** The reports the site lists. Never the reporter's name, email or photos. */
