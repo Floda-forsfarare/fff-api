@@ -37,7 +37,8 @@
   // secret because it holds addresses: "everyone", or a list; unset, nobody gets a key), and for
   // PAYMENT "card" also STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and SEALING_KEY. GYM_CODE, the code
   // of the gym's lock, is a secret because this repository is public: the mails of a signup with gym
-  // give it (unset, they say it comes in the gym's Messenger group).
+  // give it (unset, they say it comes in the gym's Messenger group). So is GYM_BOOKING_URL, the gym's
+  // booking calendar, which only members are to have: the same mails give it (unset, they do not).
   // Test period: the form on the dev site (since 2026-12-13 its own Worker on workers.dev, while
   // www has the real site with its form closed), signups in the spreadsheet's tab "Test". At
   // go-live, in two changes (docs/drift.md in fff-site, "End the test period"):

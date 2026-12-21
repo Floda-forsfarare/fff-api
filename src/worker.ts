@@ -60,6 +60,8 @@ type Env = {
   readonly SEALING_KEY?: string;
   /** The code of the gym's lock, for the mails of a signup with gym (Deps.gymCode). */
   readonly GYM_CODE?: string;
+  /** The gym's booking calendar, for the same mails (Deps.gymBookingUrl). */
+  readonly GYM_BOOKING_URL?: string;
   readonly PARAKEY_TOKEN?: string;
   readonly PARAKEY_DOMAIN_ID?: string;
   readonly PARAKEY_ACCESS_ID?: string;
@@ -206,6 +208,7 @@ function invocation(env: Env): { readonly deps: Deps; readonly done: () => Promi
     alert: async (subject, detail) => parts.log("error", "alert", { subject, detail }),
     background: (work) => void pending.push(work),
     ...(env.GYM_CODE?.trim() ? { gymCode: env.GYM_CODE.trim() } : {}),
+    ...(env.GYM_BOOKING_URL?.trim() ? { gymBookingUrl: env.GYM_BOOKING_URL.trim() } : {}),
   };
   // Work that outlived the answer settles first (the queueing may be part of it), then what was
   // queued is sent, and only then does the connection close.
