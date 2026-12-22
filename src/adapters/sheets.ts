@@ -134,9 +134,10 @@ export function sheetsIntake(config: SheetsConfig): SignupIntake {
 
 /**
  * The tab's header row, in the order the rows are written. "Status" and "Åtgärdad den" are the
- * board's, and so is any column after them, such as "Område": the API neither writes nor reads it.
+ * board's. "Visas på sidan" is the reporter's choice, which the board may change. Any column after
+ * it, such as "Område", is the board's own: the API neither writes nor reads it.
  */
-export const REPORT_SHEET_COLUMNS: readonly string[] = ["Anmäld", "Referens", "Vad", "Beskrivning", "Bilder", "Namn", "E-post", "Status", "Åtgärdad den"];
+export const REPORT_SHEET_COLUMNS: readonly string[] = ["Anmäld", "Referens", "Vad", "Beskrivning", "Bilder", "Namn", "E-post", "Status", "Åtgärdad den", "Visas på sidan"];
 
 /** A new report's row: "Ny" until the board says otherwise, and no day fixed. */
 export const reportRowOf = (report: FaultReport): string[] => [
@@ -149,6 +150,7 @@ export const reportRowOf = (report: FaultReport): string[] => [
   report.email ?? "",
   "Ny",
   "",
+  report.listed ? "Ja" : "Nej",
 ];
 
 export type ReportSheetConfig = Account & {
@@ -200,7 +202,7 @@ export function sheetsFaultReports(config: ReportSheetConfig): ReportSheet {
       if (cached && now().getTime() - cached.at < (config.cacheMs ?? 60_000)) return cached.rows;
       const seen = appends;
       // As shown: "Anmäld" comes back as the text it was written as.
-      const answer = await call(`${base}${tabRange(config.tab, "A1:I")}?valueRenderOption=FORMATTED_VALUE`, { method: "GET" }, "read");
+      const answer = await call(`${base}${tabRange(config.tab, "A1:J")}?valueRenderOption=FORMATTED_VALUE`, { method: "GET" }, "read");
       if (answer === null) throw new Error("Google Sheets read: the answer was cut short");
       const body = JSON.parse(answer) as { values?: unknown };
       // NFC: an "Å" typed as "A" and a ring is still the "Å" of "Åtgärdad" and of the header.
@@ -209,14 +211,17 @@ export function sheetsFaultReports(config: ReportSheetConfig): ReportSheet {
       if (REPORT_SHEET_COLUMNS.some((name, i) => values[0]?.[i] !== name)) throw new Error("the fault report sheet's header row is not the expected one");
       const rows = values
         .slice(1)
-        .filter((row) => row[1])
-        .map(([reportedAt = "", reference = "", what = "", description = "", , , , status = ""]) => ({
+        // What needs doing is what makes a row a report: one the board typed in has no reference.
+        .filter((row) => row[2])
+        .map(([reportedAt = "", reference = "", what = "", description = "", , , , status = "", , listed = ""]) => ({
           reference,
           what,
           description,
           // "Anmäld" is written as "yyyy-mm-dd hh:mm"; a row the board typed in may hold anything.
           reportedOn: /^\d{4}-\d{2}-\d{2}/.test(reportedAt) ? reportedAt.slice(0, 10) : null,
           status: status || "Ny",
+          // Empty in a row from before the column, or one the board typed in: listed, as they were.
+          listed: listed.toLocaleLowerCase("sv-SE") !== "nej",
         }));
       if (seen === appends) cached = { at: now().getTime(), rows };
       return rows;

@@ -273,6 +273,7 @@ function faultReportOf(row: Row): FaultReport {
     photoUrls: row["photo_urls"] as string[],
     name: text(row["name"]),
     email: text(row["email"]),
+    listed: row["listed"] as boolean,
     createdAt: new Date(row["created_at"] as Date),
   };
 }
@@ -282,8 +283,8 @@ export function postgresFaultReports(db: Queryable): FaultReports {
   return {
     async add(r) {
       await db.query(
-        "insert into fault_report (id, reference, what, description, photo_urls, name, email, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8)",
-        [r.id, r.reference, r.what, r.description, JSON.stringify(r.photoUrls), r.name, r.email, r.createdAt],
+        "insert into fault_report (id, reference, what, description, photo_urls, name, email, listed, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        [r.id, r.reference, r.what, r.description, JSON.stringify(r.photoUrls), r.name, r.email, r.listed, r.createdAt],
       );
     },
     async notInSheet(limit) {

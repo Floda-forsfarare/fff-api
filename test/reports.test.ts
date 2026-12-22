@@ -74,7 +74,7 @@ function world(over: { readonly at?: string; readonly limit?: number; readonly r
 const REPORT = { what: "Lampan i gymmet är trasig", description: "Den blinkar och slocknar.\nTaklampan vid löpbandet.", name: "Nils Svensson", email: "nils@example.se", "cf-turnstile-response": "token-1" };
 const photo = (bytes: Uint8Array, name = "bild.jpg"): File => new File([bytes], name, { type: "image/jpeg" });
 const errorsOf = async (response: Response): Promise<string[]> => ((await response.json()) as { errors: string[] }).errors;
-const row = (over: Partial<FaultReportRow>): FaultReportRow => ({ reference: "FEL-1", what: "Fel", description: "", reportedOn: "2026-12-01", status: "Ny", ...over });
+const row = (over: Partial<FaultReportRow>): FaultReportRow => ({ reference: "FEL-1", what: "Fel", description: "", reportedOn: "2026-12-01", status: "Ny", listed: true, ...over });
 
 // ---------- Sending a report ----------
 
@@ -92,7 +92,7 @@ test("a fault report is kept, mailed to the board and written to the spreadsheet
     {
       id: "id-1", reference, what: "Lampan i gymmet är trasig", description: "Den blinkar och slocknar.\nTaklampan vid löpbandet.",
       photoUrls: ["https://api.example/api/reports/photos/id-2", "https://api.example/api/reports/photos/id-3"],
-      name: "Nils Svensson", email: "nils@example.se", createdAt: "2026-12-17T12:00:00.000Z", inSheetAt: "2026-12-17T12:00:00.000Z",
+      name: "Nils Svensson", email: "nils@example.se", listed: true, createdAt: "2026-12-17T12:00:00.000Z", inSheetAt: "2026-12-17T12:00:00.000Z",
     },
     "the copy as sent, and marked as written to the spreadsheet",
   );
@@ -100,7 +100,7 @@ test("a fault report is kept, mailed to the board and written to the spreadsheet
 
   const mails = [...w.outbox.rows.values()];
   assert.deepEqual(mails.map((m) => [m.to, m.template]), [[BOARD, "fault-report"]]);
-  assert.deepEqual(mails[0]?.payload, { reference, what: "Lampan i gymmet är trasig", description: "Den blinkar och slocknar.\nTaklampan vid löpbandet.", photoUrls: kept?.photoUrls, name: "Nils Svensson", email: "nils@example.se" });
+  assert.deepEqual(mails[0]?.payload, { reference, what: "Lampan i gymmet är trasig", description: "Den blinkar och slocknar.\nTaklampan vid löpbandet.", photoUrls: kept?.photoUrls, name: "Nils Svensson", email: "nils@example.se", listed: true });
   assert.deepEqual(w.sheet.appended.map((r) => r.reference), [reference]);
   assert.deepEqual(w.captcha.asked, ["token-1@203.0.113.7"], "the robot check gets the token and the client's address");
   assert.equal(response.headers.get("access-control-allow-origin"), WWW);
@@ -242,6 +242,30 @@ test("the cron clears a reporter's name and email after 360 days, short of the p
   assert.equal((await reportChores(w.deps, w.reports)).forgotten, 0, "cleared once");
 });
 
+test("a report whose reporter does not want it listed reaches the board as any other, and never the page", async () => {
+  const w = world();
+  // Google down at first: the choice must survive until the cron writes the row from the database.
+  w.sheet.fail = true;
+  assert.equal((await w.send({ ...REPORT, listed: "no" })).status, 201);
+  w.sheet.fail = false;
+  w.clock.now = new Date("2026-12-17T13:00:00Z");
+  assert.equal((await reportChores(w.deps, w.reports)).written, 1);
+  assert.equal(w.store.rows.get("id-1")?.listed, false);
+  assert.deepEqual(w.sheet.appended.map((r) => r.listed), [false]);
+  assert.deepEqual([...w.outbox.rows.values()].map((m) => (m.payload as { listed: unknown }).listed), [false]);
+
+  // A form that says yes, and one from before the choice, which says nothing.
+  assert.equal((await w.send({ ...REPORT, what: "Med ja", listed: "yes" })).status, 201);
+  assert.equal((await w.send({ ...REPORT, what: "Utan val" })).status, 201);
+  const list = async () => ((await (await w.call("GET", "/api/reports")).json()) as { reports: Record<string, unknown>[] }).reports;
+  assert.deepEqual((await list()).map((r) => r["what"]), ["Utan val", "Med ja"]);
+  assert.deepEqual(Object.keys((await list())[0] ?? {}).sort(), ["description", "reference", "reportedOn", "status", "what"], "the choice itself is not in the answer");
+
+  // The board starts on it: the status says nothing about the page.
+  w.sheet.table[0] = { ...(w.sheet.table[0] as FaultReportRow), status: "Under åtgärd" };
+  assert.equal((await list()).length, 2, "a new status listed a report its reporter kept off the page");
+});
+
 // ---------- The list ----------
 
 test("the page lists what the board has neither hidden nor fixed, newest first", () => {
@@ -256,8 +280,10 @@ test("the page lists what the board has neither hidden nor fixed, newest first",
     row({ reference: "FEL-G", status: "dold" }),
     row({ reference: "FEL-H", status: "ÅTGÄRDAD" }),
     row({ reference: "FEL-I", status: "åtgärdad" }),
+    row({ reference: "FEL-J", status: "Väntar på beslut" }),
+    row({ reference: "FEL-K", listed: false }),
   ];
-  assert.deepEqual(shownReports(rows).map((r) => r.reference), ["FEL-F", "FEL-E", "FEL-D", "FEL-A"], "a fixed report leaves the list at once (Erik, 2026-12-19)");
+  assert.deepEqual(shownReports(rows).map((r) => r.reference), ["FEL-J", "FEL-F", "FEL-E", "FEL-D", "FEL-A"], "a fixed report leaves the list at once (Erik, 2026-12-19)");
 });
 
 test("the list comes from the spreadsheet with no name, email or photo, and a new report is on it at once, dated the day it came in", async () => {
@@ -332,6 +358,12 @@ test("the board's mail says what, the photos and who, and every value is escaped
   assert.ok(mail.html.includes('<a href="https://api.example/api/reports/photos/k1">'));
   assert.ok(mail.html.includes("Rad ett<br>Rad två"));
   assert.deepEqual(mail.inline, []);
+  assert.equal(render("fault-report", { ...payload, listed: true }).text, mail.text, "listed is what a mail queued before the choice says too");
+  const unlisted = render("fault-report", { ...payload, listed: false });
+  const kept = 'Sätt status i kalkylarket Felanmälan, fliken Felanmälningar. Anmälaren har valt att anmälan inte ska visas på sidan med felanmälningar: kolumnen "Visas på sidan" står på "Nej".';
+  assert.ok(unlisted.text.endsWith(`\n\n${kept}`), unlisted.text);
+  assert.ok(unlisted.html.includes("Anmälaren har valt att anmälan inte ska visas"));
+  assert.throws(() => render("fault-report", { ...payload, listed: "no" }), /payload.listed is malformed/);
   const anonymous = render("fault-report", { ...payload, name: null, email: null, photoUrls: [], description: "" });
   assert.match(anonymous.text, /Beskrivning: ingen\n\nInga bilder\.\n\nAnmälaren lämnade inget namn eller e-post\./);
   assert.throws(() => render("fault-report", { ...payload, photoUrls: ["javascript:alert(1)"] }), /payload.photoUrls is malformed/);
@@ -347,7 +379,7 @@ test("a photo's type is read from its first bytes", () => {
 test("Sheets: a report is appended RAW, the rows read back by place, kept a minute, and read again after an append", async () => {
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const calls: { method: string; url: string; body: string }[] = [];
-  // The board's own column after "Åtgärdad den" is theirs: not read, and no reason to refuse.
+  // The board's own column after "Visas på sidan" is theirs: not read, and no reason to refuse.
   // Its "Anmäld" decomposed, as some keyboards type it: the same header once read.
   let header = ["Anma\u0308ld", ...REPORT_SHEET_COLUMNS.slice(1), "Område"];
   let cutShort = false;
@@ -359,22 +391,24 @@ test("Sheets: a report is appended RAW, the rows read back by place, kept a minu
       calls.push({ method: init?.method ?? "GET", url: String(url), body: String(init?.body ?? "") });
       if (String(url).includes("oauth2")) return Response.json({ access_token: "token", expires_in: 3600 });
       if (init?.method === "POST") return cutShort ? new Response(new ReadableStream({ start: (c) => c.error(new Error("deadline")) }), { status: 200 }) : Response.json({});
-      return Response.json({ values: [header, ["2026-12-17 13:00", "FEL-A", "Löpband", "Stannar", "https://x/1", "Nils", "n@x.se", "", ""], ["", "", "en rad utan referens"], ["2026-12-17 14:00", "FEL-B", "Hantel", "", "", "", "", "Åtgärdad", "2026-12-17"], ["i telefon", "FEL-D", "Spisen", "", "", "", "", "Under a\u030Atgärd"]] });
+      return Response.json({ values: [header, ["2026-12-17 13:00", "FEL-A", "Löpband", "Stannar", "https://x/1", "Nils", "n@x.se", "", "", "Ja"], ["", "", "Spegeln vid entrén"], ["", "", "", "", "", "", "", "Ny"], ["2026-12-17 14:00", "FEL-B", "Hantel", "", "", "", "", "Åtgärdad", "2026-12-17"], ["i telefon", "FEL-D", "Spisen", "", "", "", "", "Under a\u030Atgärd", "", " nej ", "Köket"]] });
     }) as typeof fetch,
   });
 
-  const report: FaultReport = { id: "r1", reference: "FEL-C", what: "Matta", description: "Sliten", photoUrls: ["https://x/1", "https://x/2"], name: null, email: null, createdAt: new Date("2026-12-17T12:00:00Z") };
-  assert.deepEqual(reportRowOf(report), ["2026-12-17 13:00", "FEL-C", "Matta", "Sliten", "https://x/1\nhttps://x/2", "", "", "Ny", ""]);
-  assert.deepEqual(REPORT_SHEET_COLUMNS, ["Anmäld", "Referens", "Vad", "Beskrivning", "Bilder", "Namn", "E-post", "Status", "Åtgärdad den"], "the sheet's layout, as the board's tab has it");
+  const report: FaultReport = { id: "r1", reference: "FEL-C", what: "Matta", description: "Sliten", photoUrls: ["https://x/1", "https://x/2"], name: null, email: null, listed: true, createdAt: new Date("2026-12-17T12:00:00Z") };
+  assert.deepEqual(reportRowOf(report), ["2026-12-17 13:00", "FEL-C", "Matta", "Sliten", "https://x/1\nhttps://x/2", "", "", "Ny", "", "Ja"]);
+  assert.equal(reportRowOf({ ...report, listed: false }).at(-1), "Nej");
+  assert.deepEqual(REPORT_SHEET_COLUMNS, ["Anmäld", "Referens", "Vad", "Beskrivning", "Bilder", "Namn", "E-post", "Status", "Åtgärdad den", "Visas på sidan"], "the sheet's layout, as the board's tab has it");
 
   const rows = await sheet.rows();
   assert.deepEqual(rows, [
-    { reference: "FEL-A", what: "Löpband", description: "Stannar", reportedOn: "2026-12-17", status: "Ny" },
-    { reference: "FEL-B", what: "Hantel", description: "", reportedOn: "2026-12-17", status: "Åtgärdad" },
-    { reference: "FEL-D", what: "Spisen", description: "", reportedOn: null, status: "Under åtgärd" },
-  ], "an empty status is a new report; a row without a reference is not one; a typed-in row has no day; text is read as NFC");
+    { reference: "FEL-A", what: "Löpband", description: "Stannar", reportedOn: "2026-12-17", status: "Ny", listed: true },
+    { reference: "", what: "Spegeln vid entrén", description: "", reportedOn: null, status: "Ny", listed: true },
+    { reference: "FEL-B", what: "Hantel", description: "", reportedOn: "2026-12-17", status: "Åtgärdad", listed: true },
+    { reference: "FEL-D", what: "Spisen", description: "", reportedOn: null, status: "Under åtgärd", listed: false },
+  ], "an empty status is a new report; a row the board typed in is one, without a reference or a day; a row that says nothing is not; text is read as NFC; only a \"Nej\" keeps a row off the page");
   const read = new URL(calls[1]?.url ?? "");
-  assert.equal(decodeURIComponent(read.pathname), "/v4/spreadsheets/sheet-1/values/'Felanmälningar'!A1:I");
+  assert.equal(decodeURIComponent(read.pathname), "/v4/spreadsheets/sheet-1/values/'Felanmälningar'!A1:J");
   assert.equal(read.searchParams.get("valueRenderOption"), "FORMATTED_VALUE");
 
   seconds += 30;
@@ -420,7 +454,7 @@ test("Sheets: a read that an append overlapped is not kept, so the new row is re
     });
     const before = sheet.rows();
     await new Promise((resolve) => setTimeout(resolve, 10));
-    const appended = sheet.append({ id: "r1", reference: "FEL-C", what: "Matta", description: "", photoUrls: [], name: null, email: null, createdAt: new Date("2026-12-17T12:00:00Z") });
+    const appended = sheet.append({ id: "r1", reference: "FEL-C", what: "Matta", description: "", photoUrls: [], name: null, email: null, listed: true, createdAt: new Date("2026-12-17T12:00:00Z") });
     if (appendStatus === 200) await appended;
     else await assert.rejects(appended, /append 500/);
     release();
@@ -466,14 +500,14 @@ const implementations: [string, () => FaultReports | Promise<FaultReports>][] = 
 if (pool) implementations.push(["postgres", freshPostgres]);
 
 const stored = (id: string, at: string, over: Partial<FaultReport> = {}): FaultReport => ({
-  id, reference: `FEL-${id.slice(-8).toUpperCase()}`, what: "Fel", description: "Beskrivning", photoUrls: ["https://api.example/api/reports/photos/k"], name: "Nils", email: "nils@example.se", createdAt: new Date(at), ...over,
+  id, reference: `FEL-${id.slice(-8).toUpperCase()}`, what: "Fel", description: "Beskrivning", photoUrls: ["https://api.example/api/reports/photos/k"], name: "Nils", email: "nils@example.se", listed: true, createdAt: new Date(at), ...over,
 });
 
 for (const [name, make] of implementations) {
   test(`${name}: reports come back as stored, oldest first until written, and reporters are forgotten after their time`, async () => {
     const reports = await make();
     const a = stored("00000000-0000-4000-8000-00000000000a", "2026-12-17T12:00:00Z");
-    const b = stored("00000000-0000-4000-8000-00000000000b", "2026-12-16T12:00:00Z", { name: null, email: null, photoUrls: [] });
+    const b = stored("00000000-0000-4000-8000-00000000000b", "2026-12-16T12:00:00Z", { name: null, email: null, photoUrls: [], listed: false });
     await reports.add(a);
     await reports.add(b);
     await assert.rejects(reports.add({ ...a, id: "00000000-0000-4000-8000-00000000000c" }), "a reference is unique");

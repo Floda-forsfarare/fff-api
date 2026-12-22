@@ -289,7 +289,7 @@ export function memoryReportSheet(): ReportSheet & { readonly table: FaultReport
       if (sheet.fail) throw new Error("Google Sheets append 503");
       appended.push(report);
       const reportedOn = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm", dateStyle: "short" }).format(report.createdAt);
-      table.push({ reference: report.reference, what: report.what, description: report.description, reportedOn, status: "Ny" });
+      table.push({ reference: report.reference, what: report.what, description: report.description, reportedOn, status: "Ny", listed: report.listed });
     },
     async rows() {
       if (sheet.fail) throw new Error("Google Sheets read 503");

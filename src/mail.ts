@@ -192,8 +192,13 @@ function faultReportMail(payload: Json): Rendered {
   const photoUrls = field(payload, "photoUrls", isUrls);
   const name = field(payload, "name", isTextOrNull);
   const email = field(payload, "email", isTextOrNull);
+  // Absent on a mail queued before the form had the choice: those are all listed.
+  const listed = payload["listed"] === undefined || field(payload, "listed", isBoolean);
   const reporter = name || email ? `Anmäld av: ${[name, email].filter(Boolean).join(", ")}` : "Anmälaren lämnade inget namn eller e-post.";
-  const sheet = 'Sätt status i kalkylarket Felanmälan, fliken Felanmälningar. Status "Åtgärdad" eller "Dold" tar bort anmälan från sidan med felanmälningar.';
+  const onPage = listed
+    ? 'Status "Åtgärdad" eller "Dold" tar bort anmälan från sidan med felanmälningar.'
+    : 'Anmälaren har valt att anmälan inte ska visas på sidan med felanmälningar: kolumnen "Visas på sidan" står på "Nej".';
+  const sheet = `Sätt status i kalkylarket Felanmälan, fliken Felanmälningar. ${onPage}`;
   const subject = `Felanmälan: ${what}`;
   const p = (body: string): string => `<p style="margin:0 0 12px;">${body}</p>`;
   const link = (url: string): string => `<a href="${escapeHtml(url)}">${escapeHtml(url)}</a>`;
